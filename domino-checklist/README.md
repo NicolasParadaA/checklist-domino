@@ -1,75 +1,67 @@
-# React + TypeScript + Vite
+# Checklist Dominó — cliente Vite
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
+contraseña, restauración de sesión, cierre de sesión y vista del rol asignado
+(`Administrador` / `Trabajador`). No incluye registro público, administración de
+cuentas, checklist ni rutas: el resto del producto queda fuera de este cambio.
 
-Currently, two official plugins are available:
+## Variables gestionadas por el propietario
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+La aplicación solo lee variables de Vite que **el propietario** define en su entorno
+(p. ej. `.env.local` sin versionar). Este repositorio no contiene ni crea archivos
+`.env`:
 
-## React Compiler
+| Variable | Formato aceptado |
+| --- | --- |
+| `VITE_SUPABASE_URL` | origen HTTPS del proyecto demo, p. ej. `https://<ref>.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | clave publicable; debe empezar con `sb_publishable_` |
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Las variables se validan al arrancar. Si faltan o no cumplen el formato, la app no
+inicializa el SDK de Supabase y muestra un error de configuración; nunca se imprimen
+ni se registran los valores.
 
-## Expanding the ESLint configuration
+La clave publicable viaja en el bundle del navegador por diseño. No uses la clave
+`service_role` ni la clave secreta del proyecto.
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Comandos
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+npm ci             # instala las versiones fijadas en package-lock.json
+npm run dev        # servidor de desarrollo de Vite
+npm run lint       # ESLint
+npm run build      # tsc -b && vite build
+npm test           # pruebas con Vitest (una pasada)
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+## Autenticación y rol
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- Solo inicio de sesión con cuentas existentes (`signInWithPassword`); no hay
+  registro público ni recuperación de contraseña en esta interfaz.
+- La sesión se restaura al recargar mediante el evento de autenticación del SDK y
+  puede cerrarse con **Cerrar sesión**, que sigue disponible aunque el rol falle.
+- El rol **no** lo envía el navegador: tras autenticarse, el cliente lee su propia
+  fila de `public.app_profiles` (`user_id uuid`, `role text` con `admin` o `worker`) y
+  lo traduce a las etiquetas de producto `Administrador` / `Trabajador`.
+- Si la fila no existe, la consulta falla, la fila pertenece a otro usuario o el rol
+  está fuera del contrato, la interfaz falla cerrada: no muestra ningún rol.
+- Al cambiar de usuario se descarta cualquier rol ya resuelto y se ignora una
+  respuesta tardía del usuario anterior.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Configuración de la demo en Supabase
 
-```
+1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
+   habilitada. Aplicá una sola vez la [migración de perfiles](supabase/migrations/202612090001_demo_profiles.sql).
+2. Creá dos cuentas ficticias en **Authentication → Users** y asignales, desde el
+   panel de administración, una fila de `public.app_profiles` con su UUID de
+   Supabase Auth y el rol correspondiente (`admin` o `worker`). No uses cuentas reales.
+3. Iniciá sesión con cada una. Confirmá que la otra fila sea inaccesible y que
+   ninguna cuenta pueda escribir en la tabla desde la Data API. La migración
+   habilita RLS, concede solo lectura a usuarios autenticados y limita esa lectura
+   a la fila del usuario actual.
+
+## Limitaciones
+
+- Las pruebas locales usan dobles deterministas y no verifican la autenticación
+  alojada ni la ejecución de las políticas RLS.
+- La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar.
+- No hay UI de checklist, roles adicionales, invitaciones ni enrutamiento.

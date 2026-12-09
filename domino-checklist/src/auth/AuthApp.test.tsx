@@ -1,0 +1,226 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { SupabaseConfigResult } from '../lib/supabaseConfig'
+import { createFakeAuthClient } from '../test/fakeAuthClient'
+import { AuthApp } from './AuthApp'
+import { SIGN_IN_ERROR_INVALID_CREDENTIALS } from './authClient'
+
+const configured: SupabaseConfigResult = {
+  status: 'configured',
+  config: {
+    url: 'https://demo-project.supabase.co',
+    publishableKey: 'sb_publishable_demo',
+  },
+}
+
+function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClient()) {
+  const createAuthClient = vi.fn(() => fake)
+  render(<AuthApp configResult={configResult} createAuthClient={createAuthClient} />)
+  return { fake, createAuthClient }
+}
+
+async function submitCredentials(email: string, password: string) {
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Correo'), email)
+  await user.type(screen.getByLabelText('Contraseña'), password)
+  await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+  return user
+}
+
+describe('AuthApp configuration boundary', () => {
+  it('reports a missing URL without initializing the Supabase client', () => {
+    const { createAuthClient } = renderApp({ status: 'unconfigured', problem: 'missing-url' })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('VITE_SUPABASE_URL')
+    expect(screen.queryByRole('button', { name: 'Ingresar' })).not.toBeInTheDocument()
+    expect(createAuthClient).not.toHaveBeenCalled()
+  })
+
+  it('reports an invalid publishable key without initializing the Supabase client', () => {
+    const { createAuthClient } = renderApp({
+      status: 'unconfigured',
+      problem: 'invalid-publishable-key',
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('sb_publishable_')
+    expect(screen.queryByLabelText('Correo')).not.toBeInTheDocument()
+    expect(createAuthClient).not.toHaveBeenCalled()
+  })
+})
+
+describe('AuthApp sign-in and role view', () => {
+  it('shows the Administrador role only after the own profile resolves', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-a' }),
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('admin@example.test', 'secret')
+
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+    expect(fake.calls.signIn).toEqual([{ email: 'admin@example.test', password: 'secret' }])
+    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Contraseña')).not.toBeInTheDocument()
+  })
+
+  it('shows the Trabajador role for a worker profile', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-b' }),
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('worker@example.test', 'secret')
+
+    expect(await screen.findByText(/Trabajador/)).toBeInTheDocument()
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+  })
+
+  it('restores an existing session without showing the sign-in form', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    renderApp(configured, fake)
+
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ingresar' })).not.toBeInTheDocument()
+  })
+
+  it('shows a stable message when credentials are rejected', async () => {
+    const fake = createFakeAuthClient({
+      signInResult: { ok: false, message: SIGN_IN_ERROR_INVALID_CREDENTIALS },
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('admin@example.test', 'wrong')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_IN_ERROR_INVALID_CREDENTIALS)
+    expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
+    expect(fake.calls.signIn).toHaveLength(1)
+  })
+})
+
+describe('AuthApp fail-closed role handling', () => {
+  it('denies access when the own profile row is missing', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-a': { status: 'missing' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-a' }),
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('admin@example.test', 'secret')
+
+    expect(await screen.findByText(/no tiene un perfil autorizado/)).toBeInTheDocument()
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Trabajador/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+  })
+
+  it('denies access when the profile role is outside the contract', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-a': { status: 'invalid-role' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-a' }),
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('admin@example.test', 'secret')
+
+    expect(await screen.findByText(/rol no permitido/)).toBeInTheDocument()
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+  })
+
+  it('denies access when the profile query fails', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-a': { status: 'error' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-a' }),
+    })
+    renderApp(configured, fake)
+
+    await submitCredentials('admin@example.test', 'secret')
+
+    expect(await screen.findByText(/No pudimos verificar tu rol/)).toBeInTheDocument()
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
+  })
+})
+
+describe('AuthApp session lifecycle', () => {
+  it('signs out and returns to the sign-in form', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+      onSignOut: (client) => client.emitSession(null),
+    })
+    renderApp(configured, fake)
+
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+
+    expect(await screen.findByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(fake.calls.signOut).toBe(1)
+  })
+
+  it('does not reuse the previous role when another user signs in', async () => {
+    const fake = createFakeAuthClient({
+      manualProfiles: true,
+      initialSessionUser: { id: 'user-a' },
+      onSignOut: (client) => client.emitSession(null),
+    })
+    renderApp(configured, fake)
+
+    expect(await screen.findByText(/Verificando rol/)).toBeInTheDocument()
+    await act(async () => {
+      fake.completeProfileRequest(0, { status: 'resolved', role: 'admin' })
+    })
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
+
+    await act(async () => {
+      fake.emitSession({ id: 'user-b' })
+    })
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Verificando rol/)).toBeInTheDocument()
+
+    await act(async () => {
+      fake.completeProfileRequest(1, { status: 'resolved', role: 'worker' })
+    })
+    expect(await screen.findByText(/Trabajador/)).toBeInTheDocument()
+  })
+
+  it('ignores a late profile resolution from the previous user', async () => {
+    const fake = createFakeAuthClient({ manualProfiles: true })
+    renderApp(configured, fake)
+
+    await act(async () => {
+      fake.emitSession({ id: 'user-a' })
+    })
+    expect(fake.pendingProfileRequests()).toEqual(['user-a'])
+
+    await act(async () => {
+      fake.emitSession({ id: 'user-b' })
+    })
+    expect(fake.pendingProfileRequests()).toEqual(['user-a', 'user-b'])
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+
+    await act(async () => {
+      fake.completeProfileRequest(0, { status: 'resolved', role: 'admin' })
+    })
+    expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
+    expect(screen.getByText(/Verificando rol/)).toBeInTheDocument()
+
+    await act(async () => {
+      fake.completeProfileRequest(1, { status: 'resolved', role: 'worker' })
+    })
+    expect(await screen.findByText(/Trabajador/)).toBeInTheDocument()
+  })
+})
