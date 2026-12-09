@@ -50,6 +50,29 @@ describe('AuthApp configuration boundary', () => {
 })
 
 describe('AuthApp sign-in and role view', () => {
+  it('mounts the template editor only for the confirmed administrator, not the next worker session', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'worker' },
+      },
+    })
+    const templates = {
+      list: vi.fn(async () => ({ ok: true as const, data: [] })),
+      saveDraft: vi.fn(),
+      publish: vi.fn(),
+    }
+    renderApp(configured, Object.assign(fake, { templates }))
+    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
+
+    act(() => fake.emitSession({ id: 'user-b' }))
+    expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(templates.list).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the Administrador role only after the own profile resolves', async () => {
     const fake = createFakeAuthClient({
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },

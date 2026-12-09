@@ -15,6 +15,7 @@ import {
   type SupabaseConfigProblem,
   type SupabaseConfigResult,
 } from '../lib/supabaseConfig'
+import { TemplatesPanel } from '../templates/TemplatesPanel'
 import { APP_ROLE_LABELS } from './appRole'
 import {
   createAuthClient as createSupabaseAuthClient,
@@ -203,6 +204,9 @@ function ConfiguredAuthApp({
       {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
       {state.status !== 'initializing' && state.status !== 'signed-out' ? (
         <SessionPanel state={state} signOut={signOut} />
+      ) : null}
+      {state.status === 'authenticated' && state.role === 'admin' && client.templates ? (
+        <TemplatesPanel key={state.userId} client={client.templates} />
       ) : null}
     </AppShell>
   )
