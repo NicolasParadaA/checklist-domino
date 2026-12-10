@@ -3,7 +3,8 @@
 Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
 contraseña, restauración de sesión, cierre de sesión y vista del rol asignado
 (`Administrador` / `Trabajador`). No incluye registro público, administración de
-cuentas, checklist ni rutas: el resto del producto queda fuera de este cambio.
+cuentas, bandeja del trabajador, notificaciones ni rutas: el resto del producto queda
+fuera de este cambio.
 
 ## Variables gestionadas por el propietario
 
@@ -47,6 +48,26 @@ npm test           # pruebas con Vitest (una pasada)
 - Al cambiar de usuario se descarta cualquier rol ya resuelto y se ignora una
   respuesta tardía del usuario anterior.
 
+## Asignación de checklists (administrador)
+
+- El panel **Asignar checklist** se monta solo cuando el perfil resuelto es
+  `admin`; un trabajador no consulta versiones publicadas ni la lista de
+  trabajadores.
+- Solo se ofrecen versiones **publicadas**, rotuladas `título · área · vN`, y los
+  trabajadores por correo o, si el RPC no lo expone, por su identificador único.
+- La fecha de vencimiento se envía como texto de calendario `AAAA-MM-DD`, sin
+  convertirla a ninguna zona horaria.
+- Las opciones se recargan solo con **Actualizar opciones**: una versión publicada
+  después de abrir el formulario no aparece automáticamente.
+- Si el servidor no confirma la creación, el formulario no permite reenviar;
+  verificá primero la bandeja del trabajador, porque la asignación puede existir ya.
+
+Requiere, además de la migración de perfiles, las migraciones
+`202612090002_checklist_templates.sql` y `202612090003_checklist_assignments.sql`
+aplicadas una sola vez en el proyecto demo. La 003 crea la tabla de asignaciones con
+sus políticas RLS y los RPC `checklist_assignment_create` y
+`checklist_assignment_workers`; sin ella el panel muestra un error de carga.
+
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
@@ -64,4 +85,5 @@ npm test           # pruebas con Vitest (una pasada)
 - Las pruebas locales usan dobles deterministas y no verifican la autenticación
   alojada ni la ejecución de las políticas RLS.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar.
-- No hay UI de checklist, roles adicionales, invitaciones ni enrutamiento.
+- No hay bandeja del trabajador, notificaciones, roles adicionales, invitaciones ni
+  enrutamiento.

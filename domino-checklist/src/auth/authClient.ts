@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createAssignmentsClient, type AssignmentsClient } from '../assignments/assignmentsClient'
 import type { SupabaseConfig } from '../lib/supabaseConfig'
 import { createTemplatesClient, type TemplatesClient } from '../templates/templatesClient'
 import { parseProfileRow, PROFILE_SELECT, PROFILE_TABLE, PROFILE_USER_ID_COLUMN, type AuthProfile } from './appProfile'
@@ -18,6 +19,7 @@ export type AuthSessionListener = (user: AuthSessionUser | null) => void
 
 export type AuthClient = {
   readonly templates?: TemplatesClient
+  readonly assignments?: AssignmentsClient
   signIn(email: string, password: string): Promise<SignInResult>
   signOut(): Promise<SignOutResult>
   subscribe(listener: AuthSessionListener): () => void
@@ -50,6 +52,7 @@ export function createAuthClient(
 
   return {
     templates: createTemplatesClient(client),
+    assignments: createAssignmentsClient(client),
     async signIn(email, password) {
       try {
         const { error } = await client.auth.signInWithPassword({ email, password })

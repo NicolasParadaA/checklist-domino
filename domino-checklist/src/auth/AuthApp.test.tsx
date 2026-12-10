@@ -247,3 +247,30 @@ describe('AuthApp session lifecycle', () => {
     expect(await screen.findByText(/Trabajador/)).toBeInTheDocument()
   })
 })
+
+describe('AuthApp administrator assignment form', () => {
+  it('mounts the assignment form only for the confirmed administrator, not the next worker session', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'worker' },
+      },
+    })
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+    }
+    renderApp(configured, Object.assign(fake, { assignments }))
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
+    expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
+
+    act(() => fake.emitSession({ id: 'user-b' }))
+    expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+    expect(assignments.listWorkers).toHaveBeenCalledTimes(1)
+    expect(assignments.create).not.toHaveBeenCalled()
+  })
+})

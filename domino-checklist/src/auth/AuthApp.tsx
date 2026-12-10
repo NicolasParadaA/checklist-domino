@@ -8,6 +8,7 @@ import {
   Typography,
 } from '@mui/material'
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { AssignmentForm } from '../assignments/AssignmentForm'
 import {
   SUPABASE_PUBLISHABLE_KEY_VARIABLE,
   SUPABASE_URL_VARIABLE,
@@ -207,6 +208,9 @@ function ConfiguredAuthApp({
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.templates ? (
         <TemplatesPanel key={state.userId} client={client.templates} />
+      ) : null}
+      {state.status === 'authenticated' && state.role === 'admin' && client.assignments ? (
+        <AssignmentForm key={state.userId} client={client.assignments} />
       ) : null}
     </AppShell>
   )
