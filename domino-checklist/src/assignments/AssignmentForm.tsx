@@ -1,11 +1,7 @@
 import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { TemplateArea } from '../templates/templatesClient'
 import type { AssignmentWorker, AssignmentsClient, PublishedAssignmentVersion } from './assignmentsClient'
-
-const AREA_LABELS: Record<TemplateArea, string> = {
-  premises: 'Instalaciones', vehicles: 'Vehículos', prevention: 'Prevención',
-}
+import { AREA_LABELS } from './assignmentsClient'
 
 type Notice = { severity: 'error' | 'success'; text: string }
 

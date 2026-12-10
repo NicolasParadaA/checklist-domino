@@ -1,10 +1,10 @@
 # Checklist Dominó — cliente Vite
 
 Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
-contraseña, restauración de sesión, cierre de sesión y vista del rol asignado
-(`Administrador` / `Trabajador`). No incluye registro público, administración de
-cuentas, bandeja del trabajador, notificaciones ni rutas: el resto del producto queda
-fuera de este cambio.
+contraseña, restauración de sesión, cierre de sesión, vista del rol asignado y
+bandeja de asignaciones (`Administrador` / `Trabajador`). No incluye registro público,
+administración de cuentas, notificaciones, envío de inspecciones ni rutas: el resto
+del producto queda fuera de este cambio.
 
 ## Variables gestionadas por el propietario
 
@@ -68,6 +68,26 @@ aplicadas una sola vez en el proyecto demo. La 003 crea la tabla de asignaciones
 sus políticas RLS y los RPC `checklist_assignment_create` y
 `checklist_assignment_workers`; sin ella el panel muestra un error de carga.
 
+## Bandeja del trabajador
+
+- El panel **Mi bandeja** se monta solo cuando el perfil resuelto es `worker`; el
+  administrador no consulta asignaciones ni ve esta bandeja.
+- La consulta no envía identificador de trabajador ni filtros: RLS devuelve solo las
+  filas del usuario con sesión iniciada, ordenadas por vencimiento y por id.
+- Cada fila muestra título, área, versión fijada (`vN`) y la fecha de vencimiento
+  guardada (`AAAA-MM-DD`), sin convertirla a otra zona horaria.
+- La etiqueta usa el calendario local del dispositivo: **Vencida** para ayer o antes,
+  **Vence pronto** para hoy y mañana, **Pendiente** para el resto. Cambiar de zona
+  horaria u horario de verano no mueve la fecha guardada.
+- **Actualizar bandeja** vuelve a consultar y descarta respuestas atrasadas; al cambiar
+  de cuenta no queda ninguna asignación de la cuenta anterior.
+
+Después de aplicar, con autorización separada, `202612090003_checklist_assignments.sql`,
+verificá en la demo con dos cuentas ficticias `worker` y una `admin`: asigná a cada
+trabajador una versión publicada con fechas distintas (ayer, hoy, futura) y comprobá
+que cada uno ve solo sus asignaciones con la versión fijada y la etiqueta `Vencida` /
+`Vence pronto` / `Pendiente`. El administrador no ve la bandeja.
+
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
@@ -85,5 +105,5 @@ sus políticas RLS y los RPC `checklist_assignment_create` y
 - Las pruebas locales usan dobles deterministas y no verifican la autenticación
   alojada ni la ejecución de las políticas RLS.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar.
-- No hay bandeja del trabajador, notificaciones, roles adicionales, invitaciones ni
-  enrutamiento.
+- No hay notificaciones, envío de inspecciones, correcciones, roles adicionales,
+  invitaciones ni enrutamiento.

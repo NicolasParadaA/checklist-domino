@@ -123,3 +123,50 @@ describe('assignments Data API client', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
+
+const assignedRow = {
+  id: assignmentId, title: 'Montacargas', area: 'vehicles', version: 2, due_on: '2026-12-12',
+}
+
+describe('assignments worker inbox client', () => {
+  it('reads the signed-in worker rows with an exact shape and order', async () => {
+    const { client, fetch } = setup([
+      assignedRow,
+      { id: 'b7c8d9e0-1111-4222-8333-444455556666', title: 'Bodega', area: 'premises', version: 3, due_on: '2028-02-29' },
+    ])
+    await expect(client.listMine()).resolves.toEqual({ ok: true, data: [
+      { id: assignmentId, title: 'Montacargas', area: 'vehicles', version: 2, dueOn: '2026-12-12' },
+      { id: 'b7c8d9e0-1111-4222-8333-444455556666', title: 'Bodega', area: 'premises', version: 3, dueOn: '2028-02-29' },
+    ] })
+    const url = new URL(String(fetch.mock.calls[0][0]))
+    expect(url.pathname).toBe('/rest/v1/checklist_assignments')
+    expect(url.searchParams.get('select')).toBe('id,title,area,version,due_on')
+    expect(url.searchParams.get('order')).toBe('due_on.asc,id.asc')
+    // Row level security scopes this read: the browser sends no worker id and no filter.
+    expect([...url.searchParams.keys()].sort()).toEqual(['order', 'select'])
+  })
+
+  it('refuses a due date that is not an ISO calendar date', async () => {
+    for (const due_on of [
+      '2026-2-03', '2026-02-30', '2027-02-29', '12/12/2026', '2026-12-12T00:00:00Z',
+      '0000-01-01', '02026-12-31', '0002-02-29 BC',
+    ]) {
+      const { client, fetch } = setup([{ ...assignedRow, due_on }])
+      await expect(client.listMine()).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('refuses a row whose area or version falls outside the contract', async () => {
+    for (const row of [{ ...assignedRow, area: 'office' }, { ...assignedRow, version: 0 }, { title: 'Bodega' }]) {
+      const { client } = setup([row])
+      await expect(client.listMine()).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+    }
+  })
+
+  it('reports a denied read as unauthorized', async () => {
+    const { client, fetch } = setup({ code: '42501', message: 'permission denied for table checklist_assignments' }, 403)
+    await expect(client.listMine()).resolves.toEqual({ ok: false, reason: 'unauthorized' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+})

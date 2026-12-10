@@ -19,6 +19,7 @@ function fakeClient(overrides: Partial<AssignmentsClient> = {}): AssignmentsClie
     listPublished: vi.fn(async () => ({ ok: true as const, data: versions })),
     listWorkers: vi.fn(async () => ({ ok: true as const, data: workers })),
     create: vi.fn(async () => ({ ok: true as const, data: { id: 'assignment-1' } })),
+    listMine: vi.fn(),
     ...overrides,
   }
 }

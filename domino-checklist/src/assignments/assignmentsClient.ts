@@ -9,6 +9,21 @@ export type PublishedAssignmentVersion = {
   readonly version: number
 }
 
+/** Product labels for the assignment areas (requisitos-v1.md, §2). */
+export const AREA_LABELS: Record<TemplateArea, string> = {
+  premises: 'Instalaciones', vehicles: 'Vehículos', prevention: 'Prevención',
+}
+
+/** One assignment as its own worker sees it in the inbox. */
+export type WorkerAssignment = {
+  readonly id: string
+  readonly title: string
+  readonly area: TemplateArea
+  readonly version: number
+  /** Calendar date `YYYY-MM-DD`; never converted to an instant. */
+  readonly dueOn: string
+}
+
 export type AssignmentWorker = {
   readonly id: string
   /** The workers RPC may expose no email; the inbox identifies workers by id. */
@@ -32,11 +47,14 @@ export type AssignmentsResult<T> =
 export type AssignmentsClient = {
   listPublished(): Promise<AssignmentsResult<readonly PublishedAssignmentVersion[]>>
   listWorkers(): Promise<AssignmentsResult<readonly AssignmentWorker[]>>
+  listMine(): Promise<AssignmentsResult<readonly WorkerAssignment[]>>
   create(input: CreateAssignmentInput): Promise<AssignmentsResult<CreatedAssignment>>
 }
 
 const UNCONFIRMED = { ok: false, reason: 'unconfirmed' } as const
 const PUBLISHED_COLUMNS = 'id,title,area,version'
+const MINE_COLUMNS = 'id,title,area,version,due_on'
+const CALENDAR_DATE = /^(\d{4,7})-(\d{2})-(\d{2})( BC)?$/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function nonblank(value: unknown): value is string {
@@ -52,12 +70,38 @@ function parsePublishedVersion(row: unknown): PublishedAssignmentVersion | null 
   return { id, title, area: area as TemplateArea, version }
 }
 
+/** Accept finite PostgreSQL ISO calendar dates, including unpadded long years and BC. */
+function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== 'string') return false
+  const match = CALENDAR_DATE.exec(value)
+  if (!match) return false
+  const [, yearText, monthText, dayText, era] = match
+  const displayYear = Number(yearText)
+  if (displayYear < 1 || (yearText.length > 4 && yearText.startsWith('0'))) return false
+  const year = era ? 1 - displayYear : displayYear
+  const month = Number(monthText)
+  const day = Number(dayText)
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+  return monthDays !== undefined && day >= 1 && day <= monthDays
+}
+
 function parseWorker(row: unknown): AssignmentWorker | null {
   if (!row || typeof row !== 'object') return null
   const { id, email } = row as Record<string, unknown>
   if (!nonblank(id)) return null
   if (email !== null && email !== undefined && !nonblank(email)) return null
   return { id, email: nonblank(email) ? email : null }
+}
+
+function parseWorkerAssignment(row: unknown): WorkerAssignment | null {
+  if (!row || typeof row !== 'object') return null
+  const { id, title, area, version, due_on: dueOn } = row as Record<string, unknown>
+  if (!nonblank(id) || !nonblank(title)) return null
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) return null
+  if (!TEMPLATE_AREAS.some((candidate) => candidate === area)) return null
+  if (!isCalendarDate(dueOn)) return null
+  return { id, title, area: area as TemplateArea, version, dueOn }
 }
 
 function failure(code: string): AssignmentsResult<never> {
@@ -105,6 +149,29 @@ export function createAssignmentsClient(client: SupabaseClient): AssignmentsClie
           workers.push(worker)
         }
         return { ok: true, data: workers }
+      } catch {
+        return UNCONFIRMED
+      }
+    },
+
+    async listMine() {
+      try {
+        // Row level security returns only the signed-in worker's rows, so the
+        // browser sends no worker id and no filter of its own.
+        const { data, error } = await client
+          .from('checklist_assignments')
+          .select(MINE_COLUMNS)
+          .order('due_on', { ascending: true })
+          .order('id', { ascending: true })
+        if (error) return failure(error.code)
+        if (!Array.isArray(data)) return UNCONFIRMED
+        const assignments: WorkerAssignment[] = []
+        for (const row of data) {
+          const assignment = parseWorkerAssignment(row)
+          if (!assignment) return UNCONFIRMED
+          assignments.push(assignment)
+        }
+        return { ok: true, data: assignments }
       } catch {
         return UNCONFIRMED
       }

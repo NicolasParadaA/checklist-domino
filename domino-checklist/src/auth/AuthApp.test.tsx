@@ -261,6 +261,7 @@ describe('AuthApp administrator assignment form', () => {
       listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
       listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
       create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     renderApp(configured, Object.assign(fake, { assignments }))
     expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
@@ -272,5 +273,58 @@ describe('AuthApp administrator assignment form', () => {
     expect(assignments.listPublished).toHaveBeenCalledTimes(1)
     expect(assignments.listWorkers).toHaveBeenCalledTimes(1)
     expect(assignments.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('AuthApp worker assignment inbox', () => {
+  const workerRow = {
+    id: 'assignment-1', title: 'Montacargas', area: 'vehicles' as const, version: 2, dueOn: '2026-12-12',
+  }
+
+  it('never mounts the inbox or reads assignments for the administrator', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [workerRow] })),
+    }
+    renderApp(configured, Object.assign(fake, { assignments }))
+
+    expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
+    expect(assignments.listMine).not.toHaveBeenCalled()
+  })
+
+  it('keeps no assignment from the previous worker while the next role resolves', async () => {
+    const fake = createFakeAuthClient({ manualProfiles: true, initialSessionUser: { id: 'user-a' } })
+    const listMine = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, data: [workerRow] })
+      .mockResolvedValueOnce({ ok: true as const, data: [{
+        id: 'assignment-2', title: 'Bodega', area: 'premises' as const, version: 1, dueOn: '2026-12-13',
+      }] })
+    renderApp(configured, Object.assign(fake, { assignments: { listMine } }))
+
+    await act(async () => {
+      fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' })
+    })
+    expect(await screen.findByText('Montacargas')).toBeInTheDocument()
+
+    await act(async () => {
+      fake.emitSession({ id: 'user-b' })
+    })
+    expect(screen.getByText(/Verificando rol/)).toBeInTheDocument()
+    expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
+
+    await act(async () => {
+      fake.completeProfileRequest(1, { status: 'resolved', role: 'worker' })
+    })
+    expect(await screen.findByText('Bodega')).toBeInTheDocument()
+    expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
+    expect(listMine).toHaveBeenCalledTimes(2)
   })
 })
