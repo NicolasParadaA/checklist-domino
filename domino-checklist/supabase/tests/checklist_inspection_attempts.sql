@@ -87,6 +87,8 @@ begin
     '[{"result": "conforme"}, {"result": "conforme"}, {"result": "no_conforme"}]'::jsonb,
     '[{"result": "conforme"}, {"result": "conforme"}, {"result": "no_conforme", "observation": "   "}]'::jsonb,
     '[{"result": "conforme"}, {"result": "conforme"}, {"result": "no_conforme", "observation": "\t\n"}]'::jsonb,
+    '[{"result": "conforme"}, {"result": "conforme"}, {"result": "no_conforme", "observation": "\u00a0"}]'::jsonb,
+    '[{"result": "conforme"}, {"result": "conforme"}, {"result": "no_conforme", "observation": "\u202f"}]'::jsonb,
     '[{"result": "conforme", "observation": 7}, {"result": "conforme"}, {"result": "conforme"}]'::jsonb
   ]) loop
     begin

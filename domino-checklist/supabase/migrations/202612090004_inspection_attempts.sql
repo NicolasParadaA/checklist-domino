@@ -81,12 +81,16 @@ begin
   ) then
     raise exception 'An observation must be text.' using errcode = '22023';
   end if;
-  -- Rejecting with a whitespace class rather than btrim keeps tab- or
-  -- newline-only observations missing text instead of present.
+  -- Check Unicode whitespace too, independently of the database locale.
   if exists (
     select 1 from jsonb_array_elements(p_answers) as answer(value)
     where (answer.value ->> 'result') = 'no_conforme'
-      and coalesce(answer.value ->> 'observation', '') !~ '[^[:space:]]'
+      and translate(
+        coalesce(answer.value ->> 'observation', ''),
+        U&'\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A'
+          || U&'\2028\2029\202F\205F\3000\FEFF',
+        ''
+      ) !~ '[^[:space:]]'
   ) then
     raise exception 'A non-conforming item requires an observation.' using errcode = '22023';
   end if;
