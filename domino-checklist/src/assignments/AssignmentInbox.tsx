@@ -1,15 +1,26 @@
 import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
+import { InspectionDetail } from '../inspections/InspectionDetail'
+import type { InspectionsClient, OpenedInspection } from '../inspections/inspectionsClient'
 import { AREA_LABELS, type AssignmentsClient, type WorkerAssignment } from './assignmentsClient'
 
 /** The inbox only reads; row level security decides which rows exist for this worker. */
 export type AssignmentInboxClient = Pick<AssignmentsClient, 'listMine'>
+
+/** The signed-in worker's own feed: pending inspections and the document behind one row. */
+export type InboxInspectionsClient = Pick<InspectionsClient, 'listPending' | 'open'>
+
+type InboxRead =
+  | { readonly ok: true; readonly data: readonly WorkerAssignment[] }
+  | { readonly ok: false }
 
 type DeadlineStatus = 'overdue' | 'due-soon' | 'pending'
 
 const DEADLINE_LABELS: Record<DeadlineStatus, string> = {
   overdue: 'Vencida', 'due-soon': 'Vence pronto', pending: 'Pendiente',
 }
+
+const OPEN_ERROR = 'No pudimos abrir este checklist. Inténtalo de nuevo.'
 
 /**
  * Proleptic-Gregorian day number of a calendar date. Pure integer arithmetic:
@@ -44,16 +55,23 @@ function deadlineStatus(dueOn: string, now: Date): DeadlineStatus {
 
 export function AssignmentInbox({
   client,
+  inspections,
   now = () => new Date(),
 }: {
   client: AssignmentInboxClient
+  /** Present for the signed-in worker: its pending RPC is then the only feed. */
+  inspections?: InboxInspectionsClient
   now?: () => Date
 }) {
   const latestRequest = useRef(0)
+  const latestOpen = useRef(0)
   const [assignments, setAssignments] = useState<readonly WorkerAssignment[]>([])
   const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [selected, setSelected] = useState<string | null>(null)
+  const [opened, setOpened] = useState<OpenedInspection | null>(null)
+  const [openState, setOpenState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
-  function apply(request: number, result: Awaited<ReturnType<AssignmentInboxClient['listMine']>>) {
+  function apply(request: number, result: InboxRead) {
     // Discard a response that arrived after unmount or after a newer request.
     if (request !== latestRequest.current) return
     if (!result.ok) {
@@ -66,56 +84,111 @@ export function AssignmentInbox({
 
   useEffect(() => {
     const request = ++latestRequest.current
-    void client.listMine().then((result) => apply(request, result))
+    // The worker's own pending feed replaces the broader assignment read; a
+    // failure is reported and never replaced by that broader read.
+    const read: Promise<InboxRead> = inspections ? inspections.listPending() : client.listMine()
+    void read.then((result) => apply(request, result))
     return () => {
       latestRequest.current += 1
+      latestOpen.current += 1
     }
-  }, [client])
+  }, [client, inspections])
 
   async function refresh() {
     const request = ++latestRequest.current
     setLoad('loading')
-    apply(request, await client.listMine())
+    apply(request, await (inspections ? inspections.listPending() : client.listMine()))
+  }
+
+  async function openInspection(assignmentId: string) {
+    if (!inspections) return
+    // One click, one read: opening a row never reloads the feed.
+    const request = ++latestOpen.current
+    setSelected(assignmentId)
+    setOpened(null)
+    setOpenState('loading')
+    const result = await inspections.open(assignmentId)
+    if (request !== latestOpen.current) return
+    if (!result.ok) {
+      setOpenState('error')
+      return
+    }
+    setOpened(result.data)
+    setOpenState('ready')
+  }
+
+  function back() {
+    // Any answer still in flight belongs to the document that was left behind.
+    latestOpen.current += 1
+    setSelected(null)
+    setOpened(null)
+    setOpenState('idle')
   }
 
   const today = now()
 
   return (
-    <Stack component="section" aria-labelledby="inbox-heading" spacing={2}>
-      <Typography id="inbox-heading" component="h2" variant="h5">Mi bandeja</Typography>
-      {load === 'loading' && <Typography role="status">Cargando asignaciones…</Typography>}
-      {load === 'error' && (
-        <Alert severity="error">No pudimos cargar tus asignaciones. Inténtalo de nuevo.</Alert>
-      )}
-      {load === 'ready' && assignments.length === 0 && (
-        <Typography>No tienes asignaciones pendientes.</Typography>
-      )}
-      {load === 'ready' && assignments.length > 0 && (
-        <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-          {assignments.map((assignment) => {
-            const status = deadlineStatus(assignment.dueOn, today)
-            return (
-              <Box component="li" key={assignment.id}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                  <Typography component="h3" variant="subtitle1">{assignment.title}</Typography>
-                  <Chip
-                    size="small"
-                    label={DEADLINE_LABELS[status]}
-                    color={status === 'overdue' ? 'error' : status === 'due-soon' ? 'warning' : 'default'}
-                  />
-                </Stack>
-                <Typography variant="body2" color="text.secondary">
-                  {`${AREA_LABELS[assignment.area]} · v${assignment.version} · Vence el ${assignment.dueOn}`}
-                </Typography>
-              </Box>
-            )
-          })}
+    <>
+      <Stack
+        component="section"
+        aria-labelledby="inbox-heading"
+        aria-hidden={selected === null ? undefined : true}
+        spacing={2}
+        sx={selected === null ? undefined : { display: 'none' }}
+      >
+        <Typography id="inbox-heading" component="h2" variant="h5">Mi bandeja</Typography>
+        {load === 'loading' && <Typography role="status">Cargando asignaciones…</Typography>}
+        {load === 'error' && (
+          <Alert severity="error">No pudimos cargar tus asignaciones. Inténtalo de nuevo.</Alert>
+        )}
+        {load === 'ready' && assignments.length === 0 && (
+          <Typography>No tienes asignaciones pendientes.</Typography>
+        )}
+        {load === 'ready' && assignments.length > 0 && (
+          <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+            {assignments.map((assignment) => {
+              const status = deadlineStatus(assignment.dueOn, today)
+              return (
+                <Box component="li" key={assignment.id}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                    <Typography component="h3" variant="subtitle1">{assignment.title}</Typography>
+                    <Chip
+                      size="small"
+                      label={DEADLINE_LABELS[status]}
+                      color={status === 'overdue' ? 'error' : status === 'due-soon' ? 'warning' : 'default'}
+                    />
+                  </Stack>
+                  <Typography variant="body2" color="text.secondary">
+                    {`${AREA_LABELS[assignment.area]} · v${assignment.version} · Vence el ${assignment.dueOn}`}
+                  </Typography>
+                  {inspections ? (
+                    <Button
+                      variant="outlined"
+                      sx={{ mt: 1 }}
+                      aria-label={`Abrir ${assignment.title}`}
+                      onClick={() => void openInspection(assignment.id)}
+                    >
+                      Abrir
+                    </Button>
+                  ) : null}
+                </Box>
+              )
+            })}
+          </Stack>
+        )}
+        <Button variant="outlined" onClick={() => void refresh()}>Actualizar bandeja</Button>
+        <Typography variant="body2" color="text.secondary">
+          Tus asignaciones aparecen aquí solas; la bandeja no depende de notificaciones.
+        </Typography>
+      </Stack>
+      {selected !== null ? (
+        <Stack spacing={2}>
+          {openState === 'loading' ? <Typography role="status">Abriendo checklist…</Typography> : null}
+          {openState === 'error' ? <Alert severity="error">{OPEN_ERROR}</Alert> : null}
+          {openState === 'ready' && opened ? <InspectionDetail inspection={opened} /> : null}
+          <Button variant="outlined" onClick={back}>Volver a la bandeja</Button>
         </Stack>
-      )}
-      <Button variant="outlined" onClick={() => void refresh()}>Actualizar bandeja</Button>
-      <Typography variant="body2" color="text.secondary">
-        Tus asignaciones aparecen aquí solas; la bandeja no depende de notificaciones.
-      </Typography>
-    </Stack>
+      ) : null}
+    </>
   )
 }

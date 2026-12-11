@@ -1,6 +1,7 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { InspectionsClient } from '../inspections/inspectionsClient'
 import type { SupabaseConfigResult } from '../lib/supabaseConfig'
 import { createFakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
@@ -326,5 +327,90 @@ describe('AuthApp worker assignment inbox', () => {
     expect(await screen.findByText('Bodega')).toBeInTheDocument()
     expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
     expect(listMine).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('AuthApp worker inspection reads', () => {
+  // No calendar can make these stored dates current, so the chip is deterministic.
+  const pendingRow = { id: 'assignment-1', title: 'Montacargas', area: 'vehicles' as const, version: 2, dueOn: '0001-01-01' }
+  const laterRow = { id: 'assignment-2', title: 'Bodega', area: 'premises' as const, version: 3, dueOn: '0001-01-02' }
+
+  it('shows the verified worker the pending inbox with its Vencida chip and keeps it from the administrator', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'worker' },
+      },
+    })
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    const inspections = {
+      listPending: vi.fn(async () => ({ ok: true as const, data: [pendingRow] })),
+      open: vi.fn(async () => ({ ok: false as const, reason: 'stale' as const })),
+    }
+    renderApp(configured, Object.assign(fake, { assignments, inspections }))
+
+    expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
+    expect(inspections.listPending).not.toHaveBeenCalled()
+
+    act(() => fake.emitSession({ id: 'user-b' }))
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    const row = (await screen.findAllByRole('listitem'))[0]
+    expect(row).toHaveTextContent('Vehículos · v2 · Vence el 0001-01-01')
+    expect(within(row).getByText('Vencida')).toBeInTheDocument()
+    expect(inspections.listPending).toHaveBeenCalledTimes(1)
+    expect(assignments.listMine).not.toHaveBeenCalled()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Abrir Montacargas' }))
+    expect(inspections.open).toHaveBeenCalledWith('assignment-1')
+  })
+
+  it('never shows the previous worker pending response to the next worker', async () => {
+    const finishes: Array<(result: Awaited<ReturnType<InspectionsClient['listPending']>>) => void> = []
+    const listPending = vi.fn<InspectionsClient['listPending']>(
+      () => new Promise((resolve) => { finishes.push(resolve) }),
+    )
+    const fake = createFakeAuthClient({ manualProfiles: true })
+    renderApp(configured, Object.assign(fake, {
+      assignments: { listMine: vi.fn(async () => ({ ok: true as const, data: [] })) },
+      inspections: { listPending, open: vi.fn() },
+    }))
+
+    await act(async () => { fake.emitSession({ id: 'user-a' }) })
+    await act(async () => { fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' }) })
+    expect(listPending).toHaveBeenCalledTimes(1)
+    await act(async () => { fake.emitSession({ id: 'user-b' }) })
+    await act(async () => { fake.completeProfileRequest(1, { status: 'resolved', role: 'worker' }) })
+    expect(listPending).toHaveBeenCalledTimes(2)
+
+    finishes[1]({ ok: true, data: [laterRow] })
+    expect(await screen.findByText('Bodega')).toBeInTheDocument()
+    finishes[0]({ ok: true, data: [pendingRow] })
+    await Promise.resolve()
+    expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
+    expect(screen.getByText('Bodega')).toBeInTheDocument()
+  })
+
+  it('keeps the overdue inbox without an Abrir action for a worker with no inspection adapter', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-b' }),
+    })
+    const listMine = vi.fn(async () => ({ ok: true as const, data: [pendingRow] }))
+    renderApp(configured, Object.assign(fake, { assignments: { listMine } }))
+
+    await submitCredentials('worker@example.test', 'secret')
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    const row = (await screen.findAllByRole('listitem'))[0]
+    expect(within(row).getByText('Vencida')).toBeInTheDocument()
+    expect(listMine).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /^Abrir / })).not.toBeInTheDocument()
   })
 })

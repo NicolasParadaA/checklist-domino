@@ -214,7 +214,7 @@ function ConfiguredAuthApp({
         <AssignmentForm key={state.userId} client={client.assignments} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'worker' && client.assignments ? (
-        <AssignmentInbox key={state.userId} client={client.assignments} />
+        <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
       ) : null}
     </AppShell>
   )
