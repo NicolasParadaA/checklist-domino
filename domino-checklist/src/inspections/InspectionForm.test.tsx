@@ -1,0 +1,138 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import { InspectionForm } from './InspectionForm'
+
+const items: readonly string[] = ['  Extintor  ', 'Señalización']
+const MISSING_ANSWER = 'Elige «Conforme» o «No conforme».'
+
+function renderForm(formItems: readonly string[] = items) {
+  const onSubmit = vi.fn()
+  render(<InspectionForm items={formItems} onSubmit={onSubmit} />)
+  return { onSubmit, user: userEvent.setup() }
+}
+
+function answerGroup(name: string) {
+  return screen.getByRole('radiogroup', { name })
+}
+
+async function choose(user: ReturnType<typeof userEvent.setup>, name: string, label: string) {
+  await user.click(within(answerGroup(name)).getByRole('radio', { name: label }))
+}
+
+function observationOf(item: string) {
+  return screen.getByLabelText(`Observación de ${item}`)
+}
+
+it('asks for one named required answer per item, in pinned order, with no default answer', () => {
+  renderForm()
+
+  const groups = screen.getAllByRole('radiogroup')
+  expect(groups).toHaveLength(2)
+  // The frozen item text is the accessible name of its own answer group.
+  expect(answerGroup('Extintor')).toBe(groups[0])
+  expect(answerGroup('Señalización')).toBe(groups[1])
+  for (const group of groups) {
+    expect(group).toBeRequired()
+    const radios = within(group).getAllByRole('radio')
+    // Both answers keep a written label; colour is never the only indication.
+    expect(radios.map((radio) => radio.closest('label')?.textContent)).toEqual(['Conforme', 'No conforme'])
+    expect(radios.map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, false])
+  }
+  expect(observationOf('Extintor')).toBeInTheDocument()
+  expect(observationOf('Señalización')).toBeInTheDocument()
+})
+
+it('reports an unanswered item inline, attached to its own group, and sends nothing', async () => {
+  const { onSubmit, user } = renderForm()
+
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(screen.getAllByText(MISSING_ANSWER)).toHaveLength(2)
+  expect(answerGroup('Extintor')).toHaveAccessibleDescription(MISSING_ANSWER)
+  expect(answerGroup('Señalización')).toHaveAccessibleDescription(MISSING_ANSWER)
+
+  await choose(user, 'Extintor', 'Conforme')
+  expect(screen.getAllByText(MISSING_ANSWER)).toHaveLength(1)
+  expect(answerGroup('Extintor')).not.toHaveAccessibleDescription()
+  expect(answerGroup('Señalización')).toHaveAccessibleDescription(MISSING_ANSWER)
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
+it.each(['', '   ', '\u00a0', '\u202f', '\ufeff', '\u0085'])(
+  'refuses «No conforme» with the blank observation %j and sends nothing',
+  async (blank) => {
+    const { onSubmit, user } = renderForm()
+
+    // The other item is already answered: only the blank observation can block the send.
+    await choose(user, 'Señalización', 'Conforme')
+    await choose(user, 'Extintor', 'No conforme')
+    // '' is the untouched field; every other case is typed as the worker would.
+    if (blank !== '') await user.type(observationOf('Extintor'), blank)
+    await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.queryByText(MISSING_ANSWER)).not.toBeInTheDocument()
+    expect(screen.getByText('Escribe una observación para «No conforme».')).toBeInTheDocument()
+
+    // The very same draft is forwarded as soon as the observation has content.
+    await user.clear(observationOf('Extintor'))
+    await user.type(observationOf('Extintor'), 'Falta el extintor')
+    await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    expect(onSubmit).toHaveBeenCalledWith([
+      { result: 'no_conforme', observation: 'Falta el extintor' },
+      { result: 'conforme', observation: null },
+    ])
+  },
+)
+
+it('exposes the observation as required to assistive tech only for «No conforme»', async () => {
+  const { user } = renderForm()
+
+  expect(observationOf('Extintor')).not.toBeRequired()
+  await choose(user, 'Extintor', 'No conforme')
+  expect(observationOf('Extintor')).toBeRequired()
+  expect(observationOf('Señalización')).not.toBeRequired()
+  await choose(user, 'Extintor', 'Conforme')
+  expect(observationOf('Extintor')).not.toBeRequired()
+})
+
+it('keeps item identity by position, so identical texts are answered and sent separately', async () => {
+  const { onSubmit, user } = renderForm(['Extintor', 'Extintor'])
+  const [first, second] = screen.getAllByRole('radiogroup')
+
+  // Answer the second of the two identical items first: position decides, not text.
+  await user.click(within(second).getByRole('radio', { name: 'Conforme' }))
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(onSubmit).not.toHaveBeenCalled()
+  expect(screen.getAllByText(MISSING_ANSWER)).toHaveLength(1)
+
+  await user.click(within(first).getByRole('radio', { name: 'No conforme' }))
+  await user.type(screen.getAllByLabelText('Observación de Extintor')[0], 'Falta el extintor')
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  expect(onSubmit).toHaveBeenCalledWith([
+    { result: 'no_conforme', observation: 'Falta el extintor' },
+    { result: 'conforme', observation: null },
+  ])
+})
+
+it('keeps a substantive observation on «Conforme» and drops a blank one', async () => {
+  const { onSubmit, user } = renderForm()
+
+  await choose(user, 'Extintor', 'Conforme')
+  await user.type(observationOf('Extintor'), 'Recargado en enero')
+  await choose(user, 'Señalización', 'Conforme')
+  await user.type(observationOf('Señalización'), '\u00a0 ')
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(onSubmit).toHaveBeenCalledTimes(1)
+  expect(onSubmit).toHaveBeenCalledWith([
+    { result: 'conforme', observation: 'Recargado en enero' },
+    { result: 'conforme', observation: null },
+  ])
+})
