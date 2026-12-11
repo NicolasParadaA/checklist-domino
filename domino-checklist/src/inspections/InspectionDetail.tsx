@@ -1,8 +1,44 @@
-import { Alert, Stack, Typography } from '@mui/material'
+import { Alert, Button, Stack, Typography } from '@mui/material'
+import { useEffect, useRef, useState } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
-import type { OpenedInspection } from './inspectionsClient'
+import { InspectionForm } from './InspectionForm'
+import type {
+  InspectionAnswer,
+  InspectionsResult,
+  OpenedInspection,
+  SubmitInspectionInput,
+  SubmittedInspection,
+} from './inspectionsClient'
 
-const SENT_WITHOUT_ATTEMPT = 'Aún no se ha enviado.'
+const NOT_SENT = 'Aún no se ha enviado.'
+const SENT_WITHOUT_TIME = 'Enviada.'
+const SENDING = 'Enviando inspección…'
+const CHECKING = 'Comprobando si el envío quedó registrado…'
+const UNCONFIRMED = 'No sabemos si el envío quedó registrado. Comprueba el envío antes de continuar: no se reenviará solo.'
+const INVALID = 'El servidor rechazó el envío. Corrige las respuestas y vuelve a intentar.'
+const STALE = 'Esta asignación ya no está disponible. Vuelve a la bandeja para actualizarla.'
+const UNAUTHORIZED = 'No tienes permiso para enviar esta inspección. Verifica tu cuenta o pide ayuda a tu administrador.'
+
+/**
+ * The adapter seams the detail uses: `submit` is the adapter's own one-POST
+ * contract, `readAttempt` is a read of the same assignment.
+ */
+export type InspectionSubmission = {
+  readonly submit: (input: SubmitInspectionInput) => Promise<InspectionsResult<SubmittedInspection>>
+  readonly readAttempt: (assignmentId: string) => Promise<InspectionsResult<OpenedInspection>>
+}
+
+type Attempt = { readonly attemptId: string; readonly submittedAt: string | null }
+
+type Phase =
+  | { readonly kind: 'editing' }
+  | { readonly kind: 'sending' }
+  | { readonly kind: 'checking' }
+  | ({ readonly kind: 'confirmed' } & Attempt)
+  | { readonly kind: 'uncertain' }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'stale' }
+  | { readonly kind: 'unauthorized' }
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -19,9 +55,147 @@ function formatSubmittedAt(submittedAt: string): string {
   return `${day} ${pad(sent.getHours())}:${pad(sent.getMinutes())}`
 }
 
-/** Read-only view of the exact version the worker was assigned. Answers come later. */
-export function InspectionDetail({ inspection }: { inspection: OpenedInspection }) {
-  const { attemptId, submittedAt, items } = inspection
+/** An already sent assignment opens confirmed; anything else starts editable. */
+function initialPhase(inspection: OpenedInspection): Phase {
+  if (inspection.attemptId === null || inspection.submittedAt === null) return { kind: 'editing' }
+  return { kind: 'confirmed', attemptId: inspection.attemptId, submittedAt: inspection.submittedAt }
+}
+
+/** The single feedback slot, so two messages never describe the same state. */
+function feedbackOf(phase: Phase): { readonly severity: 'info' | 'warning' | 'error'; readonly message: string } | null {
+  switch (phase.kind) {
+    case 'editing':
+      return { severity: 'info', message: NOT_SENT }
+    case 'uncertain':
+      return { severity: 'warning', message: UNCONFIRMED }
+    case 'invalid':
+      return { severity: 'error', message: INVALID }
+    case 'stale':
+      return { severity: 'error', message: STALE }
+    case 'unauthorized':
+      return { severity: 'error', message: UNAUTHORIZED }
+    default:
+      // Sending, checking and a confirmed send speak through their own slot.
+      return null
+  }
+}
+
+/** Only this assignment's own stored attempt may confirm, and only with its real time. */
+function storedAttempt(opened: OpenedInspection, assignmentId: string, expectedAttemptId?: string): Attempt | null {
+  if (opened.id !== assignmentId) return null
+  if (opened.attemptId === null || opened.submittedAt === null) return null
+  if (expectedAttemptId !== undefined && opened.attemptId !== expectedAttemptId) return null
+  return { attemptId: opened.attemptId, submittedAt: opened.submittedAt }
+}
+
+/**
+ * One assignment's detail: its frozen items, the first attempt's answers and the
+ * confirmation of that send. Without `submission` it stays read-only.
+ */
+export function InspectionDetail({
+  inspection,
+  submission,
+  onConfirmed,
+}: {
+  inspection: OpenedInspection
+  /** Optional: without it the detail never sends. */
+  submission?: InspectionSubmission
+  /** Called once, when a send is really confirmed, so a caller may refresh. */
+  onConfirmed?: (confirmed: OpenedInspection) => void
+}) {
+  const { id, items } = inspection
+  const [phase, setPhase] = useState<Phase>(() => initialPhase(inspection))
+  const [shownId, setShownId] = useState(id)
+  /** Bumped whenever this detail is replaced or unmounted: older results are stale. */
+  const session = useRef(0)
+  /** The send currently in flight; the guard is synchronous, so one click is one POST. */
+  const pending = useRef<number | null>(null)
+  const notified = useRef(phase.kind === 'confirmed')
+
+  // A different assignment is another detail: no state of the old one survives.
+  if (shownId !== id) {
+    setShownId(id)
+    setPhase(initialPhase(inspection))
+  }
+
+  useEffect(() => () => {
+    // Unmounting or switching assignment abandons every pending write and read.
+    session.current += 1
+    pending.current = null
+    notified.current = false
+  }, [id])
+
+  function confirm(attempt: Attempt) {
+    setPhase({ kind: 'confirmed', ...attempt })
+    if (notified.current) return
+    notified.current = true
+    onConfirmed?.({ ...inspection, ...attempt })
+  }
+
+  async function readBack(client: InspectionSubmission, token: number, fallback: Phase, expectedAttemptId?: string) {
+    const assignmentId = id
+    // Only a read of the same assignment may settle a doubt about the send.
+    setPhase((current) => (current.kind === 'confirmed' ? current : { kind: 'checking' }))
+    const read = await client.readAttempt(assignmentId)
+    if (session.current !== token) return
+    pending.current = null
+    const stored = read.ok ? storedAttempt(read.data, assignmentId, expectedAttemptId) : null
+    if (stored) {
+      confirm(stored)
+      return
+    }
+    // Nothing stored: a confirmed send is never downgraded and no time invented.
+    setPhase(fallback)
+  }
+
+  async function send(answers: readonly InspectionAnswer[]) {
+    const client = submission
+    if (!client || pending.current !== null) return
+    const assignmentId = id
+    const token = ++session.current
+    pending.current = token
+    setPhase({ kind: 'sending' })
+
+    const sent = await client.submit({ assignmentId, answers })
+    if (session.current !== token) return
+
+    if (sent.ok) {
+      // A valid attempt id confirms the send; the stored time only comes from a read.
+      const sentId = sent.data.id
+      confirm({ attemptId: sentId, submittedAt: null })
+      // The callback may have closed or replaced this detail already: then nothing more
+      // is read for a view that no longer exists.
+      if (session.current !== token) return
+      await readBack(client, token, { kind: 'confirmed', attemptId: sentId, submittedAt: null }, sentId)
+      return
+    }
+
+    if (sent.reason === 'already-submitted' || sent.reason === 'unconfirmed') {
+      // The write may already be stored and a lost response is not a failure:
+      // one read settles it, never a blind second POST.
+      await readBack(client, token, { kind: 'uncertain' })
+      return
+    }
+
+    // A definite rejection is never retried by itself.
+    pending.current = null
+    if (sent.reason === 'invalid') setPhase({ kind: 'invalid' })
+    else if (sent.reason === 'stale') setPhase({ kind: 'stale' })
+    else setPhase({ kind: 'unauthorized' })
+  }
+
+  async function checkAgain() {
+    const client = submission
+    if (!client || pending.current !== null) return
+    const token = ++session.current
+    pending.current = token
+    await readBack(client, token, { kind: 'uncertain' })
+  }
+
+  const feedback = feedbackOf(phase)
+  const status = phase.kind === 'sending' ? SENDING : phase.kind === 'checking' ? CHECKING : null
+  // A confirmed attempt is never editable again; an answered draft survives a rejection.
+  const locked = submission === undefined || (phase.kind !== 'editing' && phase.kind !== 'invalid')
 
   return (
     <Stack component="section" aria-labelledby="inspection-detail-heading" spacing={2}>
@@ -29,18 +203,28 @@ export function InspectionDetail({ inspection }: { inspection: OpenedInspection 
       <Typography variant="body2" color="text.secondary">
         {`${AREA_LABELS[inspection.area]} · v${inspection.version} · Vence el ${inspection.dueOn}`}
       </Typography>
-      {attemptId !== null && submittedAt !== null ? (
+      {status === null ? null : <Typography role="status" variant="body2">{status}</Typography>}
+      {phase.kind === 'confirmed' ? (
         <Alert severity="success">
-          Enviada el <time dateTime={submittedAt}>{formatSubmittedAt(submittedAt)}</time>
+          {phase.submittedAt === null
+            ? SENT_WITHOUT_TIME
+            : <>Enviada el <time dateTime={phase.submittedAt}>{formatSubmittedAt(phase.submittedAt)}</time></>}
         </Alert>
-      ) : (
-        <Alert severity="info">{SENT_WITHOUT_ATTEMPT}</Alert>
+      ) : feedback === null ? null : (
+        <Alert severity={feedback.severity}>{feedback.message}</Alert>
       )}
-      <Stack component="ol" spacing={1} sx={{ m: 0, pl: 3 }}>
-        {items.map((item, index) => (
-          <Typography key={`item:${index}`} component="li" variant="body1">{item}</Typography>
-        ))}
-      </Stack>
+      {submission !== undefined && phase.kind !== 'confirmed' ? (
+        <InspectionForm key={id} items={items} onSubmit={send} disabled={locked} />
+      ) : (
+        <Stack component="ol" spacing={1} sx={{ m: 0, pl: 3 }}>
+          {items.map((item, index) => (
+            <Typography key={`item:${index}`} component="li" variant="body1">{item}</Typography>
+          ))}
+        </Stack>
+      )}
+      {phase.kind === 'uncertain' ? (
+        <Button variant="outlined" onClick={checkAgain}>Comprobar envío</Button>
+      ) : null}
     </Stack>
   )
 }

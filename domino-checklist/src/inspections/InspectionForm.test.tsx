@@ -136,3 +136,20 @@ it('keeps a substantive observation on «Conforme» and drops a blank one', asyn
     { result: 'conforme', observation: null },
   ])
 })
+
+it('locks every field while the detail is sending or the confirmation is uncertain', () => {
+  render(<InspectionForm items={items} onSubmit={vi.fn()} disabled />)
+
+  expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
+  for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled()
+  expect(observationOf('Extintor')).toBeDisabled()
+  expect(observationOf('Señalización')).toBeDisabled()
+})
+
+it('keeps every field enabled and submits when no lock is requested', () => {
+  render(<InspectionForm items={items} onSubmit={vi.fn()} />)
+
+  expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeEnabled()
+  for (const radio of screen.getAllByRole('radio')) expect(radio).toBeEnabled()
+  expect(observationOf('Extintor')).toBeEnabled()
+})

@@ -59,10 +59,13 @@ function isBlank(value: string): boolean {
 export function InspectionForm({
   items,
   onSubmit,
+  disabled = false,
 }: {
   items: readonly string[]
   /** Receives one answer per item, in the pinned order of `items`. */
   onSubmit: (answers: readonly InspectionAnswer[]) => void
+  /** Locks every field, e.g. while the detail is sending or its confirmation is uncertain. */
+  disabled?: boolean
 }) {
   const baseId = useId()
   const [drafts, setDrafts] = useState<Drafts>({})
@@ -81,6 +84,8 @@ export function InspectionForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    // A locked form cannot start a send, even if a submit event reaches it.
+    if (disabled) return
     const rejected: Record<number, { answer?: string; observation?: string }> = {}
     const answers: InspectionAnswer[] = []
     for (const index of items.keys()) {
@@ -136,7 +141,7 @@ export function InspectionForm({
                 <FormControlLabel
                   key={result}
                   value={result}
-                  control={<Radio color={RESULT_COLORS[result]} />}
+                  control={<Radio color={RESULT_COLORS[result]} disabled={disabled} />}
                   label={RESULT_LABELS[result]}
                 />
               ))}
@@ -149,6 +154,7 @@ export function InspectionForm({
               label={`Observación de ${item.trim()}`}
               multiline
               minRows={2}
+              disabled={disabled}
               value={draft.observation}
               error={Boolean(error?.observation)}
               helperText={error?.observation}
@@ -159,7 +165,7 @@ export function InspectionForm({
           </FormControl>
         )
       })}
-      <Button type="submit" variant="contained">Enviar inspección</Button>
+      <Button type="submit" variant="contained" disabled={disabled}>Enviar inspección</Button>
     </Stack>
   )
 }
