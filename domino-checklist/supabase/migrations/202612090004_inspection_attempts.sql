@@ -42,7 +42,10 @@ declare
 begin
   if not exists (
     select 1 from public.app_profiles p
+    join auth.users u on u.id = p.user_id
     where p.user_id = auth.uid() and p.role = 'worker'
+      and u.deleted_at is null
+      and (u.banned_until is null or u.banned_until <= statement_timestamp())
   ) then
     raise exception 'Only workers can send an inspection.' using errcode = '42501';
   end if;

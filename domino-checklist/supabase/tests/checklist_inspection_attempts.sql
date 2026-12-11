@@ -40,6 +40,7 @@ declare
   visible integer;
   before_attempts jsonb;
   after_attempts jsonb;
+  denied_status text;
 begin
   perform set_config('request.jwt.claim.sub', admin_id, true);
   perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
@@ -235,6 +236,31 @@ begin
   update public.app_profiles set role = 'worker' where user_id = worker_a::uuid;
   perform set_config('request.jwt.claim.sub', worker_a, true);
   perform set_config('request.jwt.claims', json_build_object('sub', worker_a, 'role', 'authenticated')::text, true);
+
+  -- Auth status can change without changing the worker profile or claims.
+  for denied_status in select unnest(array['banned', 'deleted']) loop
+    update auth.users
+      set banned_until = case when denied_status = 'banned'
+            then clock_timestamp() + interval '1 hour' end,
+          deleted_at = case when denied_status = 'deleted' then clock_timestamp() end
+      where id = worker_a::uuid;
+    set local role authenticated;
+    begin
+      perform public.checklist_inspection_submit(assignment_c, '[{"result": "conforme"}]');
+      raise exception 'An inactive account sent an inspection: %', denied_status;
+    exception when insufficient_privilege then
+      if sqlerrm is distinct from 'Only workers can send an inspection.' then
+        raise;
+      end if;
+    end;
+    reset role;
+    if exists (select 1 from public.checklist_inspection_attempts t where t.assignment_id = assignment_c) then
+      raise exception 'A rejected account stored an attempt: %', denied_status;
+    end if;
+  end loop;
+  update auth.users
+    set banned_until = clock_timestamp() - interval '1 hour', deleted_at = null
+    where id = worker_a::uuid;
   set local role authenticated;
   attempt_c := public.checklist_inspection_submit(assignment_c, '[{"result": "conforme"}]');
   reset role;
