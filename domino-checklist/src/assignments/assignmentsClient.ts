@@ -94,7 +94,7 @@ function parseWorker(row: unknown): AssignmentWorker | null {
   return { id, email: nonblank(email) ? email : null }
 }
 
-function parseWorkerAssignment(row: unknown): WorkerAssignment | null {
+export function parseWorkerAssignment(row: unknown): WorkerAssignment | null {
   if (!row || typeof row !== 'object') return null
   const { id, title, area, version, due_on: dueOn } = row as Record<string, unknown>
   if (!nonblank(id) || !nonblank(title)) return null
