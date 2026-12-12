@@ -4,9 +4,11 @@ import {
   Button,
   CircularProgress,
   Stack,
-  TextField,
   Typography,
 } from '@mui/material'
+import { Button as PrimeButton } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { AssignmentForm } from '../assignments/AssignmentForm'
 import { AssignmentInbox } from '../assignments/AssignmentInbox'
@@ -110,36 +112,40 @@ function SignInForm({
   }
 
   return (
-    <Box component="form" onSubmit={handleSubmit} noValidate>
-      <Stack spacing={2}>
-        <Typography variant="h5" component="h2">
-          Iniciar sesión
-        </Typography>
-        <TextField
-          label="Correo"
+    <form className="sign-in" onSubmit={handleSubmit} noValidate>
+      <h2>Iniciar sesión</h2>
+      <div className="sign-in__field">
+        <label htmlFor="sign-in-email">Correo</label>
+        <InputText
+          id="sign-in-email"
           type="email"
           autoComplete="username"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          fullWidth
         />
-        <TextField
-          label="Contraseña"
+      </div>
+      <div className="sign-in__field">
+        <label htmlFor="sign-in-password">Contraseña</label>
+        <InputText
+          id="sign-in-password"
           type="password"
           autoComplete="current-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          fullWidth
         />
-        {error ? <Alert severity="error">{error}</Alert> : null}
-        <Button type="submit" variant="contained" disabled={submitting}>
-          {submitting ? 'Ingresando…' : 'Ingresar'}
-        </Button>
-        <Typography variant="body2" color="text.secondary">
-          No hay registro público. Las cuentas de la demo las crea el propietario del proyecto.
-        </Typography>
-      </Stack>
-    </Box>
+      </div>
+      {error ? <Message severity="error" text={error} /> : null}
+      <PrimeButton
+        type="submit"
+        label={submitting ? 'Ingresando…' : 'Ingresar'}
+        disabled={submitting}
+        loading={submitting}
+        loadingIcon="pi pi-spinner pi-spin"
+      />
+      <p className="sign-in__note">
+        No hay registro público. Las cuentas de la demo las crea el propietario del proyecto.
+      </p>
+    </form>
   )
 }
 

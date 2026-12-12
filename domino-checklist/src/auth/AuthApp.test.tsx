@@ -117,9 +117,23 @@ describe('AuthApp sign-in and role view', () => {
     const fake = createFakeAuthClient({
       signInResult: { ok: false, message: SIGN_IN_ERROR_INVALID_CREDENTIALS },
     })
+    let finishSignIn!: () => void
+    const pending = new Promise<void>((resolve) => { finishSignIn = resolve })
+    const signIn = fake.signIn.bind(fake)
+    vi.spyOn(fake, 'signIn').mockImplementation(async (email, password) => {
+      await pending
+      return signIn(email, password)
+    })
     renderApp(configured, fake)
 
+    expect(await screen.findByLabelText('Correo')).toHaveAttribute('type', 'email')
+    expect(screen.getByLabelText('Contraseña')).toHaveAttribute('type', 'password')
     await submitCredentials('admin@example.test', 'wrong')
+    const submit = screen.getByRole('button', { name: 'Ingresando…' })
+    expect(submit).toBeDisabled()
+    submit.click()
+    expect(fake.signIn).toHaveBeenCalledTimes(1)
+    await act(async () => { finishSignIn() })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_IN_ERROR_INVALID_CREDENTIALS)
     expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()

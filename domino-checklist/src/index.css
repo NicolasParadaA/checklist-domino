@@ -12,3 +12,31 @@ body,
 body {
   margin: 0;
 }
+
+.sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.sign-in h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+
+.sign-in__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.sign-in__field input {
+  min-width: 0;
+  width: 100%;
+}
+
+.sign-in__note {
+  margin: 0;
+  font-size: 0.875rem;
+}
