@@ -47,6 +47,13 @@ it('assigns the chosen published version to the chosen worker with its calendar 
   render(<AssignmentForm client={client} />)
 
   const { version, worker, dueOn, submit } = await readyFields()
+  expect(version).toBeRequired()
+  expect(worker).toBeRequired()
+  expect(dueOn).toBeRequired()
+  expect(dueOn).toHaveAttribute('type', 'date')
+  expect(dueOn).toHaveAccessibleDescription(
+    'Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.',
+  )
   expect(version).toHaveTextContent('Montacargas · Vehículos · v1')
   expect(version).toHaveTextContent('Bodega · Instalaciones · v3')
   expect(worker).toHaveTextContent('ana@example.test')

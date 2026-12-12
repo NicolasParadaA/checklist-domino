@@ -160,3 +160,59 @@ body {
     flex-direction: column;
   }
 }
+
+.assignment-form,
+.assignment-form__fields,
+.assignment-form__field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.assignment-form,
+.assignment-form__fields {
+  gap: 1rem;
+}
+
+.assignment-form > h2,
+.assignment-form > p,
+.assignment-form__fields > p,
+.assignment-form__note {
+  margin: 0;
+}
+
+.assignment-form > h2 {
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+
+.assignment-form__field {
+  gap: 0.375rem;
+}
+
+.assignment-form__field > input,
+.assignment-form__field > select {
+  width: 100%;
+  min-width: 0;
+}
+
+.assignment-form__note {
+  font-size: 0.875rem;
+}
+
+.assignment-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.assignment-form > .p-inline-message {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 599px) {
+  .assignment-form__actions {
+    flex-direction: column;
+  }
+}
