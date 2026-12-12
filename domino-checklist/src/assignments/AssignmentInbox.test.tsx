@@ -137,6 +137,7 @@ it('reads the pending inspection RPC as its only feed and opens the exact row it
   render(<AssignmentInbox client={{ listMine }} inspections={{ listPending, open }} now={() => today} />)
 
   const row = (await screen.findAllByRole('listitem'))[0]
+  const inboxHeading = screen.getByRole('heading', { name: 'Mi bandeja' })
   expect(row).toHaveTextContent('Vehículos · v2 · Vence el 2026-03-28')
   expect(within(row).getByText('Vencida')).toBeInTheDocument()
   expect(listMine).not.toHaveBeenCalled()
@@ -149,10 +150,13 @@ it('reads the pending inspection RPC as its only feed and opens the exact row it
   expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent('Enviada el 12/12/2026 10:11')
   expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
+  expect(inboxHeading).toBeInTheDocument()
+  expect(inboxHeading).not.toBeVisible()
   expect(screen.queryByRole('button', { name: 'Abrir Montacargas' })).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
-  expect(screen.getByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Mi bandeja' })).toBe(inboxHeading)
+  expect(inboxHeading).toBeVisible()
   expect(screen.getByRole('button', { name: 'Abrir Montacargas' })).toBeInTheDocument()
   expect(listPending).toHaveBeenCalledTimes(1)
   expect(open).toHaveBeenCalledTimes(1)

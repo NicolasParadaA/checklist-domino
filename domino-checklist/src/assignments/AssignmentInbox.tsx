@@ -1,4 +1,6 @@
-import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material'
+import { Button } from 'primereact/button'
+import { Message } from 'primereact/message'
+import { Tag } from 'primereact/tag'
 import { useEffect, useRef, useState } from 'react'
 import { InspectionDetail } from '../inspections/InspectionDetail'
 import type { InspectionsClient, OpenedInspection } from '../inspections/inspectionsClient'
@@ -129,65 +131,64 @@ export function AssignmentInbox({
 
   return (
     <>
-      <Stack
-        component="section"
+      <section
+        className="worker-inbox"
         aria-labelledby="inbox-heading"
         aria-hidden={selected === null ? undefined : true}
-        spacing={2}
-        sx={selected === null ? undefined : { display: 'none' }}
+        hidden={selected !== null}
       >
-        <Typography id="inbox-heading" component="h2" variant="h5">Mi bandeja</Typography>
-        {load === 'loading' && <Typography role="status">Cargando asignaciones…</Typography>}
+        <h2 id="inbox-heading">Mi bandeja</h2>
+        {load === 'loading' && <p role="status">Cargando asignaciones…</p>}
         {load === 'error' && (
-          <Alert severity="error">No pudimos cargar tus asignaciones. Inténtalo de nuevo.</Alert>
+          <Message severity="error" text="No pudimos cargar tus asignaciones. Inténtalo de nuevo." />
         )}
         {load === 'ready' && assignments.length === 0 && (
-          <Typography>No tienes asignaciones pendientes.</Typography>
+          <p>No tienes asignaciones pendientes.</p>
         )}
         {load === 'ready' && assignments.length > 0 && (
-          <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <ul className="worker-inbox__rows">
             {assignments.map((assignment) => {
               const status = deadlineStatus(assignment.dueOn, today)
               return (
-                <Box component="li" key={assignment.id}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography component="h3" variant="subtitle1">{assignment.title}</Typography>
-                    <Chip
-                      size="small"
-                      label={DEADLINE_LABELS[status]}
-                      color={status === 'overdue' ? 'error' : status === 'due-soon' ? 'warning' : 'default'}
+                <li key={assignment.id}>
+                  <div className="worker-inbox__row-title">
+                    <h3>{assignment.title}</h3>
+                    <Tag
+                      rounded
+                      value={DEADLINE_LABELS[status]}
+                      severity={status === 'overdue' ? 'danger' : status === 'due-soon' ? 'warning' : 'secondary'}
                     />
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">
+                  </div>
+                  <p className="worker-inbox__meta">
                     {`${AREA_LABELS[assignment.area]} · v${assignment.version} · Vence el ${assignment.dueOn}`}
-                  </Typography>
+                  </p>
                   {inspections ? (
                     <Button
-                      variant="outlined"
-                      sx={{ mt: 1 }}
+                      type="button"
+                      outlined
+                      label="Abrir"
+                      className="worker-inbox__open"
                       aria-label={`Abrir ${assignment.title}`}
                       onClick={() => void openInspection(assignment.id)}
-                    >
-                      Abrir
-                    </Button>
+                    />
                   ) : null}
-                </Box>
+                </li>
               )
             })}
-          </Stack>
+          </ul>
         )}
-        <Button variant="outlined" onClick={() => void refresh()}>Actualizar bandeja</Button>
-        <Typography variant="body2" color="text.secondary">
+        <Button type="button" outlined label="Actualizar bandeja" onClick={() => void refresh()} />
+        <p className="worker-inbox__note">
           Tus asignaciones aparecen aquí solas; la bandeja no depende de notificaciones.
-        </Typography>
-      </Stack>
+        </p>
+      </section>
       {selected !== null ? (
-        <Stack spacing={2}>
-          {openState === 'loading' ? <Typography role="status">Abriendo checklist…</Typography> : null}
-          {openState === 'error' ? <Alert severity="error">{OPEN_ERROR}</Alert> : null}
+        <div className="worker-inbox__detail">
+          {openState === 'loading' ? <p role="status">Abriendo checklist…</p> : null}
+          {openState === 'error' ? <Message severity="error" text={OPEN_ERROR} /> : null}
           {openState === 'ready' && opened ? <InspectionDetail inspection={opened} /> : null}
-          <Button variant="outlined" onClick={back}>Volver a la bandeja</Button>
-        </Stack>
+          <Button type="button" outlined label="Volver a la bandeja" onClick={back} />
+        </div>
       ) : null}
     </>
   )
