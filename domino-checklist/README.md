@@ -34,6 +34,10 @@ npm run build      # tsc -b && vite build
 npm test           # pruebas con Vitest (una pasada)
 ```
 
+La interfaz usa **PrimeReact 10.9.9** y **PrimeIcons 7.0.0**, instalados con `npm ci`.
+`src/main.tsx` ya carga el tema Lara Light Blue y los estilos de los íconos;
+no hace falta otro paso de configuración. Esta demo no usa PrimeReact 11.
+
 ## Autenticación y rol
 
 - Solo inicio de sesión con cuentas existentes (`signInWithPassword`); no hay
