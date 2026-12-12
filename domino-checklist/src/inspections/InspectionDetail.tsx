@@ -192,10 +192,13 @@ export function InspectionDetail({
     await readBack(client, token, { kind: 'uncertain' })
   }
 
-  const feedback = feedbackOf(phase)
-  const status = phase.kind === 'sending' ? SENDING : phase.kind === 'checking' ? CHECKING : null
+  // Without a submission the detail is a pure view of its props: a fresh read of the
+  // same assignment replaces the status instead of keeping the first one.
+  const shown = submission === undefined ? initialPhase(inspection) : phase
+  const feedback = feedbackOf(shown)
+  const status = shown.kind === 'sending' ? SENDING : shown.kind === 'checking' ? CHECKING : null
   // A confirmed attempt is never editable again; an answered draft survives a rejection.
-  const locked = submission === undefined || (phase.kind !== 'editing' && phase.kind !== 'invalid')
+  const locked = submission === undefined || (shown.kind !== 'editing' && shown.kind !== 'invalid')
 
   return (
     <Stack component="section" aria-labelledby="inspection-detail-heading" spacing={2}>
@@ -204,16 +207,16 @@ export function InspectionDetail({
         {`${AREA_LABELS[inspection.area]} · v${inspection.version} · Vence el ${inspection.dueOn}`}
       </Typography>
       {status === null ? null : <Typography role="status" variant="body2">{status}</Typography>}
-      {phase.kind === 'confirmed' ? (
+      {shown.kind === 'confirmed' ? (
         <Alert severity="success">
-          {phase.submittedAt === null
+          {shown.submittedAt === null
             ? SENT_WITHOUT_TIME
-            : <>Enviada el <time dateTime={phase.submittedAt}>{formatSubmittedAt(phase.submittedAt)}</time></>}
+            : <>Enviada el <time dateTime={shown.submittedAt}>{formatSubmittedAt(shown.submittedAt)}</time></>}
         </Alert>
       ) : feedback === null ? null : (
         <Alert severity={feedback.severity}>{feedback.message}</Alert>
       )}
-      {submission !== undefined && phase.kind !== 'confirmed' ? (
+      {submission !== undefined && shown.kind !== 'confirmed' ? (
         <InspectionForm key={id} items={items} onSubmit={send} disabled={locked} />
       ) : (
         <Stack component="ol" spacing={1} sx={{ m: 0, pl: 3 }}>
@@ -222,7 +225,7 @@ export function InspectionDetail({
           ))}
         </Stack>
       )}
-      {phase.kind === 'uncertain' ? (
+      {shown.kind === 'uncertain' ? (
         <Button variant="outlined" onClick={checkAgain}>Comprobar envío</Button>
       ) : null}
     </Stack>

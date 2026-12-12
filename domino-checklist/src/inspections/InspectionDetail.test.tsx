@@ -319,3 +319,12 @@ it('ignores a late read result once the detail is unmounted', async () => {
   // The stored time of a read nobody waits for any more confirms nothing new.
   expect(onConfirmed.mock.calls.length).toBe(told)
 })
+
+it('updates the read-only status after a fresh read of the same assignment', () => {
+  const { rerender } = render(<InspectionDetail inspection={unsent} />)
+  expect(screen.getByRole('alert').textContent).toBe(NOT_SENT)
+  rerender(<InspectionDetail inspection={sent} />)
+  expect(screen.getByRole('alert').textContent).toBe(SENT_WITH_TIME)
+  expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
