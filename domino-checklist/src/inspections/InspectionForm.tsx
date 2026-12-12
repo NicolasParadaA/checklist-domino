@@ -1,15 +1,5 @@
-import {
-  Button,
-  FormControl,
-  FormControlLabel,
-  FormHelperText,
-  FormLabel,
-  Radio,
-  RadioGroup,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material'
+import { Button } from 'primereact/button'
+import { InputTextarea } from 'primereact/inputtextarea'
 import { useId, useState, type FormEvent } from 'react'
 import type { InspectionAnswer, InspectionAnswerResult } from './inspectionsClient'
 
@@ -17,15 +7,6 @@ import type { InspectionAnswer, InspectionAnswerResult } from './inspectionsClie
 const RESULT_LABELS: Record<InspectionAnswerResult, string> = {
   conforme: 'Conforme',
   no_conforme: 'No conforme',
-}
-
-/**
- * Colour is only an aid: «Conforme» is green and «No conforme» is red, while the
- * written label stays the indication. Values come from the MUI palette.
- */
-const RESULT_COLORS: Record<InspectionAnswerResult, 'success' | 'error'> = {
-  conforme: 'success',
-  no_conforme: 'error',
 }
 
 /**
@@ -110,62 +91,64 @@ export function InspectionForm({
   }
 
   return (
-    <Stack component="form" noValidate onSubmit={submit} spacing={2}>
-      <Typography variant="body2" color="text.secondary">
+    <form className="inspection-form" noValidate onSubmit={submit}>
+      <p className="inspection-form__hint">
         Marca una opción en cada ítem. Si eliges «No conforme», describe el hallazgo.
-      </Typography>
+      </p>
       {items.map((item, index) => {
         const draft = draftOf(drafts, index)
         const error = errors[index]
         const legendId = `${baseId}-item-${index}`
         const answerErrorId = `${legendId}-answer-error`
+        const observationId = `${legendId}-observation`
+        const observationErrorId = `${observationId}-error`
         const observationRequired = draft.result === 'no_conforme'
         return (
-          <FormControl
-            key={`item:${index}`}
-            component="fieldset"
-            error={Boolean(error?.answer)}
-          >
-            <FormLabel component="legend" id={legendId}>
-              {item}
-            </FormLabel>
-            <RadioGroup
+          <fieldset className="inspection-form__item" key={`item:${index}`}>
+            <legend id={legendId}>{item}</legend>
+            <div role="radiogroup"
               aria-labelledby={legendId}
               aria-required="true"
               // The inline help describes this group, not the whole form.
               aria-describedby={error?.answer ? answerErrorId : undefined}
-              value={draft.result ?? ''}
-              onChange={(event) => change(index, { result: event.target.value as InspectionAnswerResult })}
             >
               {(Object.keys(RESULT_LABELS) as InspectionAnswerResult[]).map((result) => (
-                <FormControlLabel
-                  key={result}
-                  value={result}
-                  control={<Radio color={RESULT_COLORS[result]} disabled={disabled} />}
-                  label={RESULT_LABELS[result]}
-                />
+                <label key={result} className="inspection-form__choice">
+                  <input
+                    type="radio"
+                    name={legendId}
+                    value={result}
+                    checked={draft.result === result}
+                    disabled={disabled}
+                    onChange={() => change(index, { result })}
+                  />
+                  {RESULT_LABELS[result]}
+                </label>
               ))}
-            </RadioGroup>
+            </div>
             {error?.answer ? (
-              <FormHelperText id={answerErrorId} error>{error.answer}</FormHelperText>
+              <p className="inspection-form__error" id={answerErrorId}>{error.answer}</p>
             ) : null}
-            <TextField
-              sx={{ mt: 1 }}
-              label={`Observación de ${item.trim()}`}
-              multiline
-              minRows={2}
+            <label htmlFor={observationId}>{`Observación de ${item.trim()}`}</label>
+            <InputTextarea
+              id={observationId}
+              rows={2}
               disabled={disabled}
               value={draft.observation}
-              error={Boolean(error?.observation)}
-              helperText={error?.observation}
+              invalid={Boolean(error?.observation)}
+              aria-invalid={Boolean(error?.observation)}
+              aria-describedby={error?.observation ? observationErrorId : undefined}
               // The observation is required only for «No conforme»: say so to assistive tech.
-              slotProps={{ htmlInput: { 'aria-required': observationRequired } }}
+              aria-required={observationRequired}
               onChange={(event) => change(index, { observation: event.target.value })}
             />
-          </FormControl>
+            {error?.observation ? (
+              <p className="inspection-form__error" id={observationErrorId}>{error.observation}</p>
+            ) : null}
+          </fieldset>
         )
       })}
-      <Button type="submit" variant="contained" disabled={disabled}>Enviar inspección</Button>
-    </Stack>
+      <Button type="submit" label="Enviar inspección" disabled={disabled} />
+    </form>
   )
 }

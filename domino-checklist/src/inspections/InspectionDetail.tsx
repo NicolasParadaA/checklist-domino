@@ -1,4 +1,5 @@
-import { Alert, Button, Stack, Typography } from '@mui/material'
+import { Button } from 'primereact/button'
+import { Message } from 'primereact/message'
 import { useEffect, useRef, useState } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
 import { InspectionForm } from './InspectionForm'
@@ -201,33 +202,39 @@ export function InspectionDetail({
   const locked = submission === undefined || (shown.kind !== 'editing' && shown.kind !== 'invalid')
 
   return (
-    <Stack component="section" aria-labelledby="inspection-detail-heading" spacing={2}>
-      <Typography id="inspection-detail-heading" component="h2" variant="h5">{inspection.title}</Typography>
-      <Typography variant="body2" color="text.secondary">
+    <section className="inspection-detail" aria-labelledby="inspection-detail-heading">
+      <h2 id="inspection-detail-heading">{inspection.title}</h2>
+      <p className="inspection-detail__meta">
         {`${AREA_LABELS[inspection.area]} · v${inspection.version} · Vence el ${inspection.dueOn}`}
-      </Typography>
-      {status === null ? null : <Typography role="status" variant="body2">{status}</Typography>}
+      </p>
+      {status === null ? null : <p role="status">{status}</p>}
       {shown.kind === 'confirmed' ? (
-        <Alert severity="success">
-          {shown.submittedAt === null
+        <Message
+          severity="success"
+          aria-live="assertive"
+          text={shown.submittedAt === null
             ? SENT_WITHOUT_TIME
             : <>Enviada el <time dateTime={shown.submittedAt}>{formatSubmittedAt(shown.submittedAt)}</time></>}
-        </Alert>
+        />
       ) : feedback === null ? null : (
-        <Alert severity={feedback.severity}>{feedback.message}</Alert>
+        <Message
+          severity={feedback.severity === 'warning' ? 'warn' : feedback.severity}
+          aria-live="assertive"
+          text={feedback.message}
+        />
       )}
       {submission !== undefined && shown.kind !== 'confirmed' ? (
         <InspectionForm key={id} items={items} onSubmit={send} disabled={locked} />
       ) : (
-        <Stack component="ol" spacing={1} sx={{ m: 0, pl: 3 }}>
+        <ol className="inspection-detail__items">
           {items.map((item, index) => (
-            <Typography key={`item:${index}`} component="li" variant="body1">{item}</Typography>
+            <li key={`item:${index}`}>{item}</li>
           ))}
-        </Stack>
+        </ol>
       )}
       {shown.kind === 'uncertain' ? (
-        <Button variant="outlined" onClick={checkAgain}>Comprobar envío</Button>
+        <Button type="button" outlined label="Comprobar envío" onClick={checkAgain} />
       ) : null}
-    </Stack>
+    </section>
   )
 }

@@ -24,8 +24,8 @@ function observationOf(item: string) {
   return screen.getByLabelText(`Observación de ${item}`)
 }
 
-it('asks for one named required answer per item, in pinned order, with no default answer', () => {
-  renderForm()
+it('asks for one named required answer per item, in pinned order, with no default answer', async () => {
+  const { user, onSubmit } = renderForm()
 
   const groups = screen.getAllByRole('radiogroup')
   expect(groups).toHaveLength(2)
@@ -41,6 +41,18 @@ it('asks for one named required answer per item, in pinned order, with no defaul
   }
   expect(observationOf('Extintor')).toBeInTheDocument()
   expect(observationOf('Señalización')).toBeInTheDocument()
+
+  const compliant = within(groups[0]).getByRole('radio', { name: 'Conforme' })
+  const noncompliant = within(groups[0]).getByRole('radio', { name: 'No conforme' })
+  await user.tab()
+  expect(compliant).toHaveFocus()
+  await user.keyboard('{ArrowDown}')
+  expect(noncompliant).toHaveFocus()
+  expect(noncompliant).toBeChecked()
+  expect(compliant).not.toBeChecked()
+  expect(within(groups[1]).queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+  expect(observationOf('Extintor')).toBeRequired()
+  expect(onSubmit).not.toHaveBeenCalled()
 })
 
 it('reports an unanswered item inline, attached to its own group, and sends nothing', async () => {
