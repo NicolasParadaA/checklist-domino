@@ -1,4 +1,6 @@
-import { Alert, Box, Button, MenuItem, Stack, TextField, Typography } from '@mui/material'
+import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { TEMPLATE_AREAS, type TemplateArea, type TemplateVersion, type TemplatesClient } from './templatesClient'
 
@@ -111,53 +113,76 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
   }
 
   return (
-    <Stack component="section" aria-labelledby="templates-heading" spacing={2}>
-      <Typography id="templates-heading" component="h2" variant="h5">Plantillas</Typography>
-      {load === 'loading' && <Typography role="status">Cargando plantillas…</Typography>}
-      {load === 'error' && <Alert severity="error">No pudimos cargar las plantillas.</Alert>}
-      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
-        <Button onClick={() => open(null)} disabled={!editable}>Nueva plantilla</Button>
-        <Button onClick={() => void refresh()} disabled={busy}>Actualizar lista</Button>
-      </Stack>
-      {load === 'ready' && versions.length === 0 && <Typography>No hay plantillas todavía.</Typography>}
+    <section className="templates-panel" aria-labelledby="templates-heading">
+      <h2 id="templates-heading">Plantillas</h2>
+      {load === 'loading' && <p role="status">Cargando plantillas…</p>}
+      {load === 'error' && (
+        <Message className="templates-panel__notice" severity="error" text="No pudimos cargar las plantillas." />
+      )}
+      <div className="templates-panel__actions">
+        <Button type="button" text label="Nueva plantilla" onClick={() => open(null)} disabled={!editable} />
+        <Button type="button" text label="Actualizar lista" onClick={() => void refresh()} disabled={busy} />
+      </div>
+      {load === 'ready' && versions.length === 0 && <p>No hay plantillas todavía.</p>}
       {versions.map((version) => (
-        <Button key={version.id} variant="outlined" disabled={!editable} onClick={() => open(version)}
-          aria-pressed={base?.id === version.id} sx={{ justifyContent: 'flex-start', textAlign: 'left' }}>
-          {version.title} · {AREAS[version.area]} · v{version.version} · {version.publishedAt ? 'Publicada' : 'Borrador'}
-        </Button>
+        <Button
+          key={version.id}
+          type="button"
+          outlined
+          label={`${version.title} · ${AREAS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
+          disabled={!editable}
+          onClick={() => open(version)}
+          aria-pressed={base?.id === version.id}
+          className="templates-panel__version"
+        />
       ))}
-      {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
+      {notice && <Message className="templates-panel__notice" severity={notice.severity} text={notice.text} />}
       {form && (
-        <Box component="form" onSubmit={submit}>
-          <Stack spacing={2}>
-            {base?.publishedAt && <Typography variant="body2">Guardar cambios crea un borrador nuevo.</Typography>}
-            <TextField label="Título" value={form.title} disabled={!editable} onChange={(event) => patch({ title: event.target.value })} />
-            <TextField select label="Área" value={form.area} disabled={!editable}
-              onChange={(event) => patch({ area: event.target.value as TemplateArea })}>
-              {TEMPLATE_AREAS.map((area) => <MenuItem key={area} value={area}>{AREAS[area]}</MenuItem>)}
-            </TextField>
-            {form.items.map((item, index) => (
-              <Stack key={item.id} spacing={0.5}>
-                <TextField label={`Ítem ${index + 1}`} value={item.text} disabled={!editable}
+        <form className="templates-panel__form" onSubmit={submit}>
+          {base?.publishedAt && <p className="templates-panel__note">Guardar cambios crea un borrador nuevo.</p>}
+          <div className="templates-panel__field">
+            <label htmlFor="template-title">Título</label>
+            <InputText id="template-title" value={form.title} disabled={!editable} onChange={(event) => patch({ title: event.target.value })} />
+          </div>
+          <div className="templates-panel__field">
+            <label htmlFor="template-area">Área</label>
+            <select
+              id="template-area"
+              className="p-inputtext p-component"
+              value={form.area}
+              disabled={!editable}
+              onChange={(event) => patch({ area: event.target.value as TemplateArea })}
+            >
+              {TEMPLATE_AREAS.map((area) => <option key={area} value={area}>{AREAS[area]}</option>)}
+            </select>
+          </div>
+          {form.items.map((item, index) => (
+            <div key={item.id} className="templates-panel__item">
+              <div className="templates-panel__field">
+                <label htmlFor={`template-item-${item.id}`}>Ítem {index + 1}</label>
+                <InputText id={`template-item-${item.id}`} value={item.text} disabled={!editable}
                   onChange={(event) => patch({ items: form.items.map((entry) =>
                     entry.id === item.id ? { ...entry, text: event.target.value } : entry) })} />
-                <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', '& button': { minHeight: 44 } }}>
-                  <Button aria-label={`Subir ítem ${index + 1}`} disabled={!editable || index === 0} onClick={() => move(index, -1)}>Subir</Button>
-                  <Button aria-label={`Bajar ítem ${index + 1}`} disabled={!editable || index === form.items.length - 1} onClick={() => move(index, 1)}>Bajar</Button>
-                  <Button aria-label={`Eliminar ítem ${index + 1}`} disabled={!editable}
-                    onClick={() => patch({ items: form.items.filter((entry) => entry.id !== item.id) })}>Eliminar</Button>
-                </Stack>
-              </Stack>
-            ))}
-            <Button disabled={!editable} onClick={() => patch({ items: [...form.items, makeItem()] })}>Agregar ítem</Button>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-              <Button type="submit" variant="contained" disabled={!canSave}>Guardar borrador</Button>
-              <Button variant="outlined" disabled={!canPublish} onClick={() => void write(true)}>Publicar versión</Button>
-            </Stack>
-            <Typography variant="body2" color="text.secondary">Para publicar, guarda el borrador con al menos un ítem.</Typography>
-          </Stack>
-        </Box>
+              </div>
+              <div className="templates-panel__actions">
+                <Button type="button" text label="Subir" aria-label={`Subir ítem ${index + 1}`}
+                  disabled={!editable || index === 0} onClick={() => move(index, -1)} />
+                <Button type="button" text label="Bajar" aria-label={`Bajar ítem ${index + 1}`}
+                  disabled={!editable || index === form.items.length - 1} onClick={() => move(index, 1)} />
+                <Button type="button" text label="Eliminar" aria-label={`Eliminar ítem ${index + 1}`} disabled={!editable}
+                  onClick={() => patch({ items: form.items.filter((entry) => entry.id !== item.id) })} />
+              </div>
+            </div>
+          ))}
+          <Button type="button" text label="Agregar ítem" disabled={!editable}
+            onClick={() => patch({ items: [...form.items, makeItem()] })} />
+          <div className="templates-panel__actions templates-panel__submit">
+            <Button type="submit" label="Guardar borrador" disabled={!canSave} />
+            <Button type="button" outlined label="Publicar versión" disabled={!canPublish} onClick={() => void write(true)} />
+          </div>
+          <p className="templates-panel__note">Para publicar, guarda el borrador con al menos un ítem.</p>
+        </form>
       )}
-    </Stack>
+    </section>
   )
 }

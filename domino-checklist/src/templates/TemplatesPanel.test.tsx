@@ -4,6 +4,26 @@ import { expect, it, vi } from 'vitest'
 import { TemplatesPanel } from './TemplatesPanel'
 import type { TemplatesClient } from './templatesClient'
 
+it('keeps the labeled area picker keyboard-focusable and selectable', async () => {
+  const client: TemplatesClient = {
+    list: vi.fn(async () => ({ ok: true as const, data: [] })),
+    saveDraft: vi.fn(),
+    publish: vi.fn(),
+  }
+  const user = userEvent.setup()
+  render(<TemplatesPanel client={client} />)
+  await screen.findByText('No hay plantillas todavía.')
+  await user.click(screen.getByRole('button', { name: 'Nueva plantilla' }))
+  const area = screen.getByRole('combobox', { name: 'Área' })
+  expect(area).toHaveValue('vehicles')
+  await user.tab()
+  await user.tab()
+  await user.tab()
+  expect(area).toHaveFocus()
+  await user.selectOptions(area, 'prevention')
+  expect(area).toHaveDisplayValue('Prevención')
+})
+
 it('edits and publishes the ordered vehicle checklist, then saves changes as a new draft', async () => {
   const draft = {
     id: 'v1', templateId: 'template', version: 1, title: 'Montacargas', area: 'vehicles',
@@ -21,7 +41,6 @@ it('edits and publishes the ordered vehicle checklist, then saves changes as a n
   render(<TemplatesPanel client={client} />)
   expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Nueva plantilla' }))
-  expect(screen.getByRole('combobox', { name: 'Área' })).toHaveTextContent('Vehículos')
   await user.type(screen.getByLabelText('Título'), 'Montacargas')
   await user.type(screen.getByLabelText('Ítem 1'), 'Luces')
   await user.click(screen.getByRole('button', { name: 'Agregar ítem' }))
