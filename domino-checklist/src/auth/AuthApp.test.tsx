@@ -151,7 +151,7 @@ describe('AuthApp fail-closed role handling', () => {
 
     await submitCredentials('admin@example.test', 'secret')
 
-    expect(await screen.findByText(/no tiene un perfil autorizado/)).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('no tiene un perfil autorizado')
     expect(screen.queryByText(/Administrador/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Trabajador/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeInTheDocument()
@@ -214,6 +214,7 @@ describe('AuthApp session lifecycle', () => {
     renderApp(configured, fake)
 
     expect(await screen.findByText(/Verificando rol/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Verificando rol…')
     await act(async () => {
       fake.completeProfileRequest(0, { status: 'resolved', role: 'admin' })
     })

@@ -1,11 +1,3 @@
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Stack,
-  Typography,
-} from '@mui/material'
 import { Button as PrimeButton } from 'primereact/button'
 import { InputText } from 'primereact/inputtext'
 import { Message } from 'primereact/message'
@@ -57,36 +49,34 @@ export type AuthAppProps = {
 
 function AppShell({ children }: { children: ReactNode }) {
   return (
-    <Box component="main" sx={{ maxWidth: 460, mx: 'auto', px: 2, py: 8 }}>
-      <Stack spacing={3}>
-        <Typography variant="h4" component="h1">
-          Checklist Dominó
-        </Typography>
-        {children}
-      </Stack>
-    </Box>
+    <main className="app-shell">
+      <h1>Checklist Dominó</h1>
+      {children}
+    </main>
   )
 }
 
 function ConfigProblemScreen({ problem }: { problem: SupabaseConfigProblem }) {
   return (
     <AppShell>
-      <Alert severity="error">
-        {`No se puede iniciar sesión: ${CONFIG_PROBLEM_MESSAGES[problem]}`}
-      </Alert>
-      <Typography variant="body2" color="text.secondary">
+      <Message
+        className="session-message"
+        severity="error"
+        text={`No se puede iniciar sesión: ${CONFIG_PROBLEM_MESSAGES[problem]}`}
+      />
+      <p className="session-config-note">
         El propietario debe definir las variables de entorno del cliente y recargar la página.
-      </Typography>
+      </p>
     </AppShell>
   )
 }
 
 function SessionLoading() {
   return (
-    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }} role="status">
-      <CircularProgress size={20} />
-      <Typography>Restaurando sesión…</Typography>
-    </Stack>
+    <div className="session-progress" role="status">
+      <i className="pi pi-spinner pi-spin" aria-hidden="true" />
+      <span>Restaurando sesión…</span>
+    </div>
   )
 }
 
@@ -172,27 +162,23 @@ function SessionPanel({
   }
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5" component="h2">
-        Sesión iniciada
-      </Typography>
+    <section className="session-panel">
+      <h2>Sesión iniciada</h2>
       {state.status === 'resolving-role' ? (
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }} role="status">
-          <CircularProgress size={20} />
-          <Typography>Verificando rol…</Typography>
-        </Stack>
+        <div className="session-progress" role="status">
+          <i className="pi pi-spinner pi-spin" aria-hidden="true" />
+          <span>Verificando rol…</span>
+        </div>
       ) : null}
       {state.status === 'authenticated' ? (
-        <Typography>Rol asignado: {APP_ROLE_LABELS[state.role]}</Typography>
+        <p>Rol asignado: {APP_ROLE_LABELS[state.role]}</p>
       ) : null}
       {state.status === 'profile-denied' ? (
-        <Alert severity="error">{DENIAL_MESSAGES[state.reason]}</Alert>
+        <Message className="session-message" severity="error" text={DENIAL_MESSAGES[state.reason]} />
       ) : null}
-      {signOutError ? <Alert severity="error">{signOutError}</Alert> : null}
-      <Button variant="outlined" onClick={handleSignOut} disabled={signingOut}>
-        Cerrar sesión
-      </Button>
-    </Stack>
+      {signOutError ? <Message className="session-message" severity="error" text={signOutError} /> : null}
+      <PrimeButton type="button" label="Cerrar sesión" outlined onClick={handleSignOut} disabled={signingOut} />
+    </section>
   )
 }
 
