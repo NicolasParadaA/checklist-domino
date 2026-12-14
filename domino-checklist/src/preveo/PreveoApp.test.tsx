@@ -133,6 +133,66 @@ it('starts empty on a fresh app mount even at the direct checklist URL', async (
   expect(screen.queryByRole('button', { pressed: true })).not.toBeInTheDocument()
 })
 
+it('separates the required question note from general observations across navigation', async () => {
+  const user = openDashboard()
+  await user.click(screen.getByRole('link', { name: 'Iniciar checklist · Sucursal Centro' }))
+  const question = 'Extintores operativos, señalizados y con mantención'
+  const action = `Evidencia y nota: ${question}`
+  await user.click(within(screen.getByRole('group', { name: question })).getByRole('button', { name: 'No cumple' }))
+  expect(screen.getByRole('button', { name: action })).toHaveAccessibleDescription('Observación obligatoria antes de finalizar.')
+  await user.click(screen.getByRole('button', { name: action }))
+  const note = await screen.findByRole('textbox', { name: 'Observación' })
+  await waitFor(() => expect(note).toHaveFocus())
+  await user.type(note, 'Sello vencido')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.queryByText('Observación obligatoria antes de finalizar.')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Observaciones' }))
+  const general = await screen.findByRole('textbox', { name: 'Observación' })
+  expect(general).toHaveValue('')
+  await user.type(general, 'Pasillo despejado')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('link', { name: 'Seguir después' }))
+  await user.click(screen.getByRole('link', { name: 'Continuar checklist · Sucursal Centro' }))
+  await user.click(screen.getByRole('button', { name: action }))
+  expect(await screen.findByRole('textbox', { name: 'Observación' })).toHaveValue('Sello vencido')
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Observaciones' }))
+  expect(await screen.findByRole('textbox', { name: 'Observación' })).toHaveValue('Pasillo despejado')
+})
+
+it('keeps the current photo until a replacement loads and removes only the photo', async () => {
+  const user = openDashboard()
+  await user.click(screen.getByRole('link', { name: 'Iniciar checklist · Sucursal Centro' }))
+  await user.click(screen.getByRole('button', { name: 'Agregar evidencia (foto)' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Inspección general' }))
+  const input = dialog.getByLabelText('Archivo de foto')
+  await waitFor(() => expect(dialog.getByRole('button', { name: /Agregar foto/ })).toHaveFocus())
+  async function select(name: string) {
+    await user.upload(input, new File([name], name, { type: 'image/png' }))
+    return dialog.findByAltText(`Comprobando: ${name}`)
+  }
+  // jsdom reads files but does not decode images.
+  fireEvent.load(await select('antes.png'))
+  expect(dialog.getByAltText('Vista previa: antes.png')).toBeVisible()
+  fireEvent.error(await select('dañada.png'))
+  expect(dialog.getByRole('alert')).toHaveTextContent('Elegí otra foto para reintentar.')
+  expect(dialog.getByAltText('Vista previa: antes.png')).toBeVisible()
+  const replacement = await select('nueva.png')
+  expect(dialog.getByRole('status')).toHaveTextContent('Procesando foto')
+  const note = dialog.getByRole('textbox', { name: 'Observación' })
+  await user.type(note, 'Detalle')
+  fireEvent.load(replacement)
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+  expect(dialog.queryByAltText('Vista previa: antes.png')).not.toBeInTheDocument()
+  expect(dialog.getByAltText('Vista previa: nueva.png')).toBeVisible()
+  await user.click(dialog.getByRole('button', { name: 'Quitar foto' }))
+  expect(dialog.queryByAltText('Vista previa: nueva.png')).not.toBeInTheDocument()
+  expect(note).toHaveValue('Detalle')
+})
+
 it('weights individual answers and leaves an unevaluated score empty', () => {
   const row: Inspection = { id: '1', site: 'Centro', completedAt: new Date(2026, 11, 6),
     complies: 0, doesNotComply: 0, openFindings: 0, pendingActions: 0 }

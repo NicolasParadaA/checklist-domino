@@ -3,11 +3,13 @@ import { Button } from 'primereact/button'
 import { Menu } from 'primereact/menu'
 import { ProgressBar } from 'primereact/progressbar'
 import { Link } from 'react-router'
+import { EvidenceDialog, type Evidence, type EvidenceTarget } from './EvidenceDialog'
 
 type Answer = 'complies' | 'doesNotComply' | 'notApplicable'
 export type ChecklistDraft = {
   site: string
   answers: Partial<Record<number, Answer>>
+  evidence?: Partial<Record<number | 'general', Evidence>>
 }
 
 const questions = [
@@ -45,6 +47,7 @@ type Props = {
 export function Checklist({ draft, onChange }: Props) {
   const menu = useRef<Menu>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [target, setTarget] = useState<EvidenceTarget | null>(null)
   const { site, answers } = draft
   const answered = Object.keys(answers).length
   const progress = Math.round(100 * answered / questions.length)
@@ -88,8 +91,10 @@ export function Checklist({ draft, onChange }: Props) {
             <p className="text-sm text-slate-600">El borrador se pierde al recargar o cerrar la pestaña.</p>
           </div>
           <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white px-4">
-            {questions.map((question, index) => (
-              <section key={index} className="space-y-3 py-4">
+            {questions.map((question, index) => {
+              const evidence = draft.evidence?.[index]
+              const needsNote = answers[index] === 'doesNotComply' && !evidence?.note?.trim()
+              return <section key={index} className="space-y-3 py-4">
                 <h2 id={`question-${index}`} tabIndex={-1} className="scroll-mt-24 font-medium leading-snug">
                   {question}
                 </h2>
@@ -106,10 +111,26 @@ export function Checklist({ draft, onChange }: Props) {
                     )
                   })}
                 </div>
+                {needsNote && <p id={`note-${index}`} className="text-sm text-red-700">Observación obligatoria antes de finalizar.</p>}
+                <Button type="button" text severity="secondary" size="small" className="min-h-11 max-w-full"
+                  icon={evidence?.photo ? 'pi pi-image' : 'pi pi-camera'}
+                  label={evidence?.photo || evidence?.note?.trim() ? 'Editar evidencia y nota' : 'Evidencia y nota'}
+                  aria-label={`Evidencia y nota: ${question}`} aria-describedby={needsNote ? `note-${index}` : undefined}
+                  onClick={() => setTarget({ id: index, title: question, focus: needsNote ? 'note' : 'photo' })} />
               </section>
-            ))}
+            })}
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Button type="button" severity="secondary" outlined icon="pi pi-camera" className="min-h-11"
+              label={draft.evidence?.general?.photo ? 'Ver evidencia (foto)' : 'Agregar evidencia (foto)'}
+              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'photo' })} />
+            <Button type="button" severity="secondary" outlined icon="pi pi-pencil" className="min-h-11" label="Observaciones"
+              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'note' })} />
           </div>
         </div>
+        <EvidenceDialog target={target} value={target ? draft.evidence?.[target.id] ?? {} : {}}
+          onChange={value => target && onChange({ ...draft, evidence: { ...draft.evidence, [target.id]: value } })}
+          onHide={() => setTarget(null)} />
         <footer className="sticky bottom-0 border-t border-slate-200 bg-white p-4">
           <Link to="/" className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
             <span aria-hidden="true" className="pi pi-bookmark" /> Seguir después

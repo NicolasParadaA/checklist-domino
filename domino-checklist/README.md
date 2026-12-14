@@ -19,6 +19,9 @@ sucursales seleccionadas se usa Sucursal Centro. La primera respuesta fija la
 ubicación del borrador. **Seguir después** permite retomarlo desde el panel,
 incluso si cambiás el filtro. Recargar o cerrar la pestaña borra el borrador.
 El progreso incluye «No aplica» y no modifica los indicadores del panel.
+La inspección y cada pregunta admiten una foto opcional y una observación.
+Podés ver, reemplazar o quitar la foto. Nada se sube ni se conserva al recargar.
+Cada «No cumple» indica que necesitás una observación en esa pregunta para finalizar.
 
 ## Variables gestionadas por el propietario
 
