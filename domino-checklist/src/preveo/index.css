@@ -1,0 +1,4 @@
+@layer theme, base, primereact, components, utilities;
+@import 'tailwindcss';
+@import 'primereact/resources/themes/lara-light-blue/theme.css';
+@import 'primeicons/primeicons.css';

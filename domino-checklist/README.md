@@ -3,8 +3,16 @@
 Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
 contraseña, restauración de sesión, cierre de sesión, vista del rol asignado y
 bandeja de asignaciones (`Administrador` / `Trabajador`). No incluye registro público,
-administración de cuentas, notificaciones, envío de inspecciones ni rutas: el resto
-del producto queda fuera de este cambio.
+administración de cuentas ni envío de inspecciones en la aplicación conectada.
+
+## PREVEO · demo independiente
+
+Con Node.js 22.22 o posterior, ejecutá `npm ci` y `npm run dev`. Abrí `/preveo`
+en el servidor de Vite para ver el panel sin iniciar sesión. La ruta `/` conserva
+la aplicación conectada. Solo PREVEO carga Tailwind; no necesita claves de Supabase.
+Los filtros usan días del calendario local y las cifras son ficticias. El cumplimiento
+cuenta solo respuestas evaluables de inspecciones finalizadas. El 90 % es una
+referencia visual de prueba, no una certificación.
 
 ## Variables gestionadas por el propietario
 
