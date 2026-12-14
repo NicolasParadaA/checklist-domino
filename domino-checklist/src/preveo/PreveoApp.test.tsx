@@ -32,11 +32,13 @@ it('labels the keyboard controls for both dashboard filters', () => {
 
 it('dismisses the account popup on an outside click', async () => {
   const user = openDashboard()
+  const account = screen.getByRole('button', { name: 'Cuenta de demostración' })
+  expect(account).toHaveAttribute('aria-expanded', 'false')
   // jsdom has no layout. A null offsetParent makes PrimeReact hide the popup after measuring it.
   const parent = vi.spyOn(HTMLElement.prototype, 'offsetParent', 'get').mockReturnValue(document.body)
   vi.useFakeTimers()
   try {
-    fireEvent.click(screen.getByRole('button', { name: 'Cuenta de demostración' }))
+    fireEvent.click(account)
     // The outside-click listener is attached when the opening transition finishes.
     await act(async () => { await vi.runAllTimersAsync() })
   } finally {
@@ -44,8 +46,10 @@ it('dismisses the account popup on an outside click', async () => {
     parent.mockRestore()
   }
   expect(await screen.findByRole('menuitem', { name: 'Acerca de la demo' })).toBeVisible()
+  expect(account).toHaveAttribute('aria-expanded', 'true')
   await user.click(screen.getByRole('heading', { name: 'Hola, equipo' }))
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument())
+  expect(account).toHaveAttribute('aria-expanded', 'false')
 })
 
 it('opens the filtered list and a completion summary without leaving the demo', async () => {

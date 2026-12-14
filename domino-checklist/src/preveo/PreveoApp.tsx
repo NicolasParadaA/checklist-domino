@@ -52,6 +52,7 @@ function Reports() {
   const [site, setSite] = useState(allSites)
   const [period, setPeriod] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const [dialog, setDialog] = useState<'about' | 'alerts' | null>(null)
   const account = useRef<Menu>(null)
   const filtered = inspections.filter(row => site === allSites || row.site === site)
@@ -87,10 +88,10 @@ function Reports() {
                 {report.pendingActions > 0 && <Badge severity="danger" className="absolute top-1 right-2" />}
               </Button>
               <Button text rounded aria-label="Cuenta de demostración" aria-haspopup="menu" aria-controls="account-menu"
-                onClick={event => account.current?.toggle(event)}>
+                aria-expanded={accountOpen} onClick={event => account.current?.toggle(event)}>
                 <Avatar icon="pi pi-user" shape="circle" />
               </Button>
-              <Menu id="account-menu" ref={account} popup model={[
+              <Menu id="account-menu" ref={account} popup onShow={() => setAccountOpen(true)} onHide={() => setAccountOpen(false)} model={[
                 { label: 'Acerca de la demo', icon: 'pi pi-info-circle', command: () => setDialog('about') },
               ]} />
               <span className="text-xs font-semibold text-slate-600">Datos de prueba</span>
