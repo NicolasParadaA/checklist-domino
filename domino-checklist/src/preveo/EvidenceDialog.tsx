@@ -14,7 +14,10 @@ type Props = Fields & { target: EvidenceTarget | null; onHide: () => void }
 export function EvidenceDialog({ target, onHide, ...fields }: Props) {
   return (
     <Dialog header={target?.title} visible={target !== null} onHide={onHide} className="mx-4 w-full max-w-lg"
-      focusOnShow={false} onShow={() => document.getElementById(`evidence-${target?.focus}`)?.focus()}>
+      focusOnShow={false} onShow={() => {
+        const field = document.getElementById(`evidence-${target?.focus}`)
+        if (!field?.closest('[role="dialog"]')?.contains(document.activeElement)) field?.focus()
+      }}>
       {target && <EvidenceFields {...fields} />}
     </Dialog>
   )

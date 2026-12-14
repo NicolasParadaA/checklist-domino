@@ -22,6 +22,12 @@ El progreso incluye «No aplica» y no modifica los indicadores del panel.
 La inspección y cada pregunta admiten una foto opcional y una observación.
 Podés ver, reemplazar o quitar la foto. Nada se sube ni se conserva al recargar.
 Cada «No cumple» indica que necesitás una observación en esa pregunta para finalizar.
+Finalizar requiere responder todos los puntos y una observación no vacía (tras quitar
+espacios) por cada «No cumple». La app confirma la finalización y muestra un resumen
+con respuestas y evidencias; un hallazgo abierto queda ligado a cada incumplimiento.
+La lista estática corresponde a la versión demo v1, no a una plantilla publicada.
+«No aplica» cuenta para el progreso, no para el cumplimiento. Los resultados quedan
+en la memoria de la sesión y se pierden al recargar; no se crean acciones.
 
 ## Variables gestionadas por el propietario
 

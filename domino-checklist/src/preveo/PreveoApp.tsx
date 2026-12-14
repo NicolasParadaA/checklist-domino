@@ -8,7 +8,8 @@ import { Dropdown } from 'primereact/dropdown'
 import { Menu } from 'primereact/menu'
 import { Sidebar } from 'primereact/sidebar'
 import { Link, NavLink, Route, Routes, useMatch } from 'react-router'
-import { Checklist, type ChecklistDraft } from './Checklist'
+import { Checklist } from './Checklist'
+import { createCompletion, type ChecklistDraft, type ChecklistTemplate } from './completion'
 import { Dashboard } from './Dashboard'
 import { InspectionList } from './InspectionList'
 import { overview, sampleInspections, sites } from './overview'
@@ -48,19 +49,31 @@ export function PreveoApp() {
 }
 
 function Reports() {
-  const [today] = useState(() => new Date())
-  const [inspections] = useState(() => sampleInspections(today))
+  const [today, setToday] = useState(() => new Date())
+  const [inspections, setInspections] = useState(() => sampleInspections(today))
   const [site, setSite] = useState(allSites)
   const [period, setPeriod] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [dialog, setDialog] = useState<'about' | 'alerts' | null>(null)
   const [draft, setDraft] = useState<ChecklistDraft | null>(null)
+  const completionId = useRef(0)
   const account = useRef<Menu>(null)
   const checklistRoute = useMatch('/checklist')
   const checklistSite = draft?.site ?? (site === allSites ? sites[0] : site)
+
+  function complete(draftToFinish: ChecklistDraft, template: ChecklistTemplate) {
+    const completedAt = new Date()
+    const inspection = createCompletion(draftToFinish, template,
+      `demo-completed-${++completionId.current}`, completedAt)
+    setToday(completedAt)
+    setInspections(rows => [inspection, ...rows])
+    setDraft(null)
+    return inspection
+  }
+
   if (checklistRoute) {
-    return <Checklist draft={draft ?? { site: checklistSite, answers: {} }} onChange={setDraft} />
+    return <Checklist draft={draft ?? { site: checklistSite, answers: {} }} onChange={setDraft} onComplete={complete} />
   }
 
   const filtered = inspections.filter(row => site === allSites || row.site === site)

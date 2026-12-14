@@ -1,3 +1,5 @@
+import type { InspectionSnapshot } from './completion'
+
 export type Inspection = {
   id: string
   site: string
@@ -6,6 +8,7 @@ export type Inspection = {
   doesNotComply: number
   openFindings: number
   pendingActions: number
+  snapshot?: InspectionSnapshot
 }
 
 export const sites = ['Sucursal Centro', 'Commissary', 'Sucursal Oriente', 'Sucursal Norte']
