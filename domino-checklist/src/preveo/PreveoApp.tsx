@@ -7,7 +7,8 @@ import { Dialog } from 'primereact/dialog'
 import { Dropdown } from 'primereact/dropdown'
 import { Menu } from 'primereact/menu'
 import { Sidebar } from 'primereact/sidebar'
-import { Link, NavLink, Route, Routes } from 'react-router'
+import { Link, NavLink, Route, Routes, useMatch } from 'react-router'
+import { Checklist, type ChecklistDraft } from './Checklist'
 import { Dashboard } from './Dashboard'
 import { InspectionList } from './InspectionList'
 import { overview, sampleInspections, sites } from './overview'
@@ -54,7 +55,14 @@ function Reports() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [dialog, setDialog] = useState<'about' | 'alerts' | null>(null)
+  const [draft, setDraft] = useState<ChecklistDraft | null>(null)
   const account = useRef<Menu>(null)
+  const checklistRoute = useMatch('/checklist')
+  const checklistSite = draft?.site ?? (site === allSites ? sites[0] : site)
+  if (checklistRoute) {
+    return <Checklist draft={draft ?? { site: checklistSite, answers: {} }} onChange={setDraft} />
+  }
+
   const filtered = inspections.filter(row => site === allSites || row.site === site)
   const report = overview(filtered, today, period)
   return (
@@ -98,7 +106,15 @@ function Reports() {
             </div>
           </header>
           <Routes>
-            <Route index element={<Dashboard report={report} period={period} onPeriod={setPeriod} />} />
+            <Route index element={
+              <>
+                <Link to="/checklist" className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+                  <span aria-hidden="true" className="pi pi-check-square" />
+                  <span>{draft ? 'Continuar checklist' : 'Iniciar checklist'} · {checklistSite}</span>
+                </Link>
+                <Dashboard report={report} period={period} onPeriod={setPeriod} />
+              </>
+            } />
             <Route path="inspecciones" element={
               <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">

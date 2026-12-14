@@ -14,6 +14,12 @@ Los filtros usan días del calendario local y las cifras son ficticias. El cumpl
 cuenta solo respuestas evaluables de inspecciones finalizadas. El 90 % es una
 referencia visual de prueba, no una certificación.
 
+Desde el panel, elegí una sucursal y abrí **Iniciar checklist**. Con todas las
+sucursales seleccionadas se usa Sucursal Centro. La primera respuesta fija la
+ubicación del borrador. **Seguir después** permite retomarlo desde el panel,
+incluso si cambiás el filtro. Recargar o cerrar la pestaña borra el borrador.
+El progreso incluye «No aplica» y no modifica los indicadores del panel.
+
 ## Variables gestionadas por el propietario
 
 La aplicación solo lee variables de Vite que **el propietario** define en su entorno
