@@ -3,12 +3,20 @@ import type { Inspection } from './overview'
 
 type Answer = 'complies' | 'doesNotComply' | 'notApplicable'
 export type ChecklistDraft = {
+  template: ChecklistTemplate
   site: string
   answers: Partial<Record<number, Answer>>
   evidence?: Partial<Record<number | 'general', Evidence>>
 }
-export type ChecklistTemplate = { title: string; version: number; questions: readonly string[] }
+export type ChecklistTemplate = {
+  id: string
+  title: string
+  version: number
+  status: 'published' | 'draft'
+  questions: readonly string[]
+}
 export type InspectionSnapshot = {
+  templateId: string
   title: string
   version: number
   questions: {
@@ -32,9 +40,8 @@ export function firstInvalid(draft: ChecklistDraft, questions: readonly string[]
   return null
 }
 
-export function createCompletion(
-  draft: ChecklistDraft, { questions, title, version }: ChecklistTemplate, id: string, completedAt: Date,
-): Inspection {
+export function createCompletion(draft: ChecklistDraft, id: string, completedAt: Date): Inspection {
+  const { questions, title, version } = draft.template
   const invalid = firstInvalid(draft, questions)
   if (invalid) throw new Error(invalid.message)
   const questionSnapshots = questions.map((text, index) => ({
@@ -49,6 +56,6 @@ export function createCompletion(
   return {
     id, site: draft.site, completedAt, complies, doesNotComply,
     openFindings: doesNotComply, pendingActions: 0,
-    snapshot: { title, version, questions: questionSnapshots, general: draft.evidence?.general },
+    snapshot: { templateId: draft.template.id, title, version, questions: questionSnapshots, general: draft.evidence?.general },
   }
 }

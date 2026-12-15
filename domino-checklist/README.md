@@ -15,7 +15,7 @@ cuenta solo respuestas evaluables de inspecciones finalizadas. El 90 % es una
 referencia visual de prueba, no una certificación.
 
 Desde el panel, elegí una sucursal y abrí **Iniciar checklist**. Con todas las
-sucursales seleccionadas se usa Sucursal Centro. La primera respuesta fija la
+sucursales seleccionadas se usa Sucursal Centro. La primera respuesta o evidencia fija la
 ubicación del borrador. **Seguir después** permite retomarlo desde el panel,
 incluso si cambiás el filtro. Recargar o cerrar la pestaña borra el borrador.
 El progreso incluye «No aplica» y no modifica los indicadores del panel.
@@ -25,9 +25,14 @@ Cada «No cumple» indica que necesitás una observación en esa pregunta para f
 Finalizar requiere responder todos los puntos y una observación no vacía (tras quitar
 espacios) por cada «No cumple». La app confirma la finalización y muestra un resumen
 con respuestas y evidencias; un hallazgo abierto queda ligado a cada incumplimiento.
-La lista estática corresponde a la versión demo v1, no a una plantilla publicada.
 «No aplica» cuenta para el progreso, no para el cumplimiento. Los resultados quedan
 en la memoria de la sesión y se pierden al recargar; no se crean acciones.
+
+En **Checklists** (`/preveo/checklists`) buscá por nombre o filtrá por estado.
+Solo se pueden iniciar versiones publicadas de la demo. El panel abre la de
+inspección v1. Cada plantilla conserva su propia inspección en curso con la
+sucursal y la versión originales. **Seguir después** vuelve a la biblioteca si
+empezaste ahí. No se crean ni publican plantillas reales.
 
 ## Variables gestionadas por el propietario
 

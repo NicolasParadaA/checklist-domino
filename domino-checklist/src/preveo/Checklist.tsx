@@ -7,32 +7,9 @@ import { ProgressBar } from 'primereact/progressbar'
 import { Link } from 'react-router'
 import { EvidenceDialog, type EvidenceTarget } from './EvidenceDialog'
 
-import { firstInvalid, type ChecklistDraft, type ChecklistTemplate } from './completion'
+import { firstInvalid, type ChecklistDraft } from './completion'
 import { InspectionSummary } from './InspectionList'
 import type { Inspection } from './overview'
-
-const questions = [
-  'Extintores operativos, señalizados y con mantención',
-  'Vías de evacuación libres de obstrucción.',
-  'Uso de EPP adecuado en tareas.',
-  'Señalización de seguridad visible y en buen estado.',
-  'Salidas de emergencia accesibles y señalizadas.',
-  'Botiquín disponible y con insumos vigentes.',
-  'Equipos y herramientas en condiciones seguras.',
-  'Pisos limpios, secos y sin obstáculos.',
-  'Productos químicos identificados y almacenados correctamente.',
-  'Personal conoce el procedimiento de emergencia.',
-  'Tableros eléctricos despejados y protegidos.',
-  'Elementos de protección personal disponibles.',
-  'Escaleras y plataformas en buen estado.',
-  'Iluminación adecuada en las áreas de trabajo.',
-  'Residuos depositados en contenedores correspondientes.',
-  'Zonas de tránsito señalizadas y despejadas.',
-  'Equipos de emergencia accesibles.',
-  'Condiciones inseguras comunicadas al responsable.',
-]
-
-const template = { title: 'Checklist de inspección', version: 1, questions }
 
 const options = [
   { value: 'complies', label: 'Cumple', icon: 'pi pi-check', severity: 'success' },
@@ -42,11 +19,13 @@ const options = [
 
 type Props = {
   draft: ChecklistDraft
+  fromLibrary: boolean
   onChange: (draft: ChecklistDraft) => void
-  onComplete: (draft: ChecklistDraft, template: ChecklistTemplate) => Inspection
+  onComplete: (draft: ChecklistDraft) => Inspection
 }
 
-export function Checklist({ draft, onChange, onComplete }: Props) {
+export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
+  const back = fromLibrary ? '/checklists' : '/'
   const [finished, setFinished] = useState<Inspection | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [submitAttempted, setSubmitAttempted] = useState(false)
@@ -62,7 +41,8 @@ export function Checklist({ draft, onChange, onComplete }: Props) {
   const menu = useRef<Menu>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [target, setTarget] = useState<EvidenceTarget | null>(null)
-  const { site, answers } = draft
+  const { site, answers, template } = draft
+  const { questions } = template
   const answered = Object.keys(answers).length
   const progress = Math.round(100 * answered / questions.length)
   const pending = questions.findIndex((_, index) => !answers[index])
@@ -92,7 +72,7 @@ export function Checklist({ draft, onChange, onComplete }: Props) {
     completing.current = true
     startTransition(() => {
       try {
-        setFinished(onComplete(draft, template))
+        setFinished(onComplete(draft))
       } catch {
         completing.current = false
         setConfirming(false)
@@ -118,7 +98,7 @@ export function Checklist({ draft, onChange, onComplete }: Props) {
     <main className="min-h-dvh bg-slate-50 font-sans text-slate-900">
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
         <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-          <Link to="/" aria-label="Volver al panel"
+          <Link to={back} aria-label={fromLibrary ? 'Volver a la biblioteca' : 'Volver al panel'}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-blue-700 focus-visible:outline-2">
             <span aria-hidden="true" className="pi pi-arrow-left" />
           </Link>
@@ -191,7 +171,7 @@ export function Checklist({ draft, onChange, onComplete }: Props) {
         {completionError && <Message severity="error" text={completionError} className="mx-4 mb-2" />}
         <footer className="sticky bottom-0 border-t border-slate-200 bg-white p-4">
           <div className="flex flex-col gap-2 sm:flex-row">
-            <Link to="/" className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 font-semibold text-blue-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+            <Link to={back} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 font-semibold text-blue-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
               <span aria-hidden="true" className="pi pi-bookmark" /> Seguir después
             </Link>
             <Button type="button" icon="pi pi-check" label="Finalizar inspección" className="w-full min-h-12 flex-1"

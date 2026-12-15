@@ -9,14 +9,16 @@ import { Menu } from 'primereact/menu'
 import { Sidebar } from 'primereact/sidebar'
 import { Link, NavLink, Route, Routes, useMatch } from 'react-router'
 import { Checklist } from './Checklist'
-import { createCompletion, type ChecklistDraft, type ChecklistTemplate } from './completion'
+import { ChecklistLibrary } from './ChecklistLibrary'
+import { defaultTemplate, templates } from './templates'
+import { createCompletion, type ChecklistDraft } from './completion'
 import { Dashboard } from './Dashboard'
 import { InspectionList } from './InspectionList'
 import { overview, sampleInspections, sites } from './overview'
 
 const allSites = 'Todas las sucursales'
 const upcoming = [
-  ['Checklists', 'pi-check-square'], ['Hallazgos', 'pi-exclamation-triangle'],
+  ['Hallazgos', 'pi-exclamation-triangle'],
   ['Plan de acción', 'pi-list'], ['Documentos', 'pi-folder'], ['Configuración', 'pi-cog'],
 ]
 
@@ -26,10 +28,15 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex items-center gap-2 px-3 py-4 text-2xl font-bold">
         <span aria-hidden="true" className="pi pi-shield text-3xl" /> PREVEO
       </div>
-      <NavLink end to="/" onClick={onNavigate} className={({ isActive }) =>
-        `flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 ${isActive ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-blue-900'}`}>
-        <span aria-hidden="true" className="pi pi-home text-xl" /> Inicio
-      </NavLink>
+      {[
+        ['/', 'Inicio', 'pi-home'],
+        ['/checklists', 'Checklists', 'pi-check-square'],
+      ].map(([to, label, icon]) => (
+        <NavLink key={to} end to={to} onClick={onNavigate} className={({ isActive }) =>
+          `flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 ${isActive ? 'bg-blue-600 text-white' : 'text-slate-200 hover:bg-blue-900'}`}>
+          <span aria-hidden="true" className={`pi text-xl ${icon}`} /> {label}
+        </NavLink>
+      ))}
       <div>
         <p className="px-3 text-xs font-semibold text-slate-300">Próximamente</p>
         <ul className="mt-2 space-y-1">
@@ -56,24 +63,39 @@ function Reports() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [dialog, setDialog] = useState<'about' | 'alerts' | null>(null)
-  const [draft, setDraft] = useState<ChecklistDraft | null>(null)
+  const [drafts, setDrafts] = useState<Partial<Record<string, ChecklistDraft>>>({})
   const completionId = useRef(0)
   const account = useRef<Menu>(null)
   const checklistRoute = useMatch('/checklist')
-  const checklistSite = draft?.site ?? (site === allSites ? sites[0] : site)
+  const libraryRoute = useMatch('/checklists/:templateId')
+  const selectedSite = site === allSites ? sites[0] : site
+  const defaultDraft = drafts[defaultTemplate.id]
 
-  function complete(draftToFinish: ChecklistDraft, template: ChecklistTemplate) {
+  function complete(draftToFinish: ChecklistDraft) {
     const completedAt = new Date()
-    const inspection = createCompletion(draftToFinish, template,
-      `demo-completed-${++completionId.current}`, completedAt)
+    const inspection = createCompletion(draftToFinish, `demo-completed-${++completionId.current}`, completedAt)
     setToday(completedAt)
     setInspections(rows => [inspection, ...rows])
-    setDraft(null)
+    setDrafts(current => {
+      const next = { ...current }
+      delete next[draftToFinish.template.id]
+      return next
+    })
     return inspection
   }
 
-  if (checklistRoute) {
-    return <Checklist draft={draft ?? { site: checklistSite, answers: {} }} onChange={setDraft} onComplete={complete} />
+  if (checklistRoute || libraryRoute) {
+    const selected = checklistRoute ? defaultTemplate : templates.find(item => item.id === libraryRoute?.params.templateId)
+    if (!selected || selected.status !== 'published') {
+      return <main className="space-y-4 p-6 font-sans text-slate-900">
+        <h1 className="text-xl font-semibold">Checklist no disponible</h1>
+        <p>{selected ? 'Esta plantilla todavía es un borrador.' : 'No se encontró esa plantilla.'}</p>
+        <Link className="inline-flex min-h-11 items-center text-blue-700" to="/checklists">Volver a la biblioteca</Link>
+      </main>
+    }
+    const draft = drafts[selected.id] ?? { template: selected, site: selectedSite, answers: {} }
+    return <Checklist key={selected.id} draft={draft} fromLibrary={Boolean(libraryRoute)}
+      onChange={updated => setDrafts(current => ({ ...current, [selected.id]: updated }))} onComplete={complete} />
   }
 
   const filtered = inspections.filter(row => site === allSites || row.site === site)
@@ -123,11 +145,12 @@ function Reports() {
               <>
                 <Link to="/checklist" className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
                   <span aria-hidden="true" className="pi pi-check-square" />
-                  <span>{draft ? 'Continuar checklist' : 'Iniciar checklist'} · {checklistSite}</span>
+                  <span>{defaultDraft ? 'Continuar checklist' : 'Iniciar checklist'} · {defaultDraft?.site ?? selectedSite}</span>
                 </Link>
                 <Dashboard report={report} period={period} onPeriod={setPeriod} />
               </>
             } />
+            <Route path="checklists" element={<ChecklistLibrary templates={templates} drafts={drafts} />} />
             <Route path="inspecciones" element={
               <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
