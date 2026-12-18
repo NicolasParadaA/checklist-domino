@@ -208,10 +208,10 @@ function ConfiguredAuthApp({
         <SessionPanel state={state} signOut={signOut} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.templates ? (
-        <TemplatesPanel key={state.userId} client={client.templates} />
+        <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.assignments ? (
-        <AssignmentForm key={state.userId} client={client.assignments} />
+        <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'worker' && client.assignments ? (
         <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />

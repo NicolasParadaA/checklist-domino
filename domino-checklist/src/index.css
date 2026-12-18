@@ -1,5 +1,8 @@
 :root {
-  color-scheme: light dark;
+  /* Keep the page and native controls aligned with MUI's light palette. */
+  color-scheme: only light;
+  background-color: #fff;
+  color: #111;
   font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 

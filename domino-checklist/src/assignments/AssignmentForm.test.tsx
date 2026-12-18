@@ -73,6 +73,21 @@ it('assigns the chosen published version to the chosen worker with its calendar 
   expect(dueOn).toHaveValue('')
 })
 
+it('keeps both empty select labels shrunk above their placeholder options', async () => {
+  render(<AssignmentForm client={fakeClient()} />)
+
+  const { version, worker } = await readyFields()
+
+  expect(version).toHaveValue('')
+  expect(worker).toHaveValue('')
+  expect(version).toHaveAccessibleName(/Versión publicada/)
+  expect(worker).toHaveAccessibleName(/Trabajador/)
+
+  // Both empty selects must float their label off the visible placeholder instead of overlapping it.
+  expect(screen.getByText(/Versión publicada/, { selector: 'label' })).toHaveClass('MuiInputLabel-shrink')
+  expect(screen.getByText(/Trabajador/, { selector: 'label' })).toHaveClass('MuiInputLabel-shrink')
+})
+
 it('blocks a retry after an unconfirmed create and points to the worker inbox', async () => {
   const client = fakeClient({
     create: vi.fn(async () => ({ ok: false as const, reason: 'unconfirmed' as const })),

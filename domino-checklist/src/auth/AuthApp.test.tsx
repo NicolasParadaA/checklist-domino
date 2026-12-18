@@ -173,6 +173,50 @@ describe('AuthApp fail-closed role handling', () => {
 })
 
 describe('AuthApp session lifecycle', () => {
+  it('removes both admin panels on sign-out and keeps them absent after worker sign-in', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'worker' },
+      },
+      onSignOut: (client) => client.emitSession(null),
+      onSignIn: (client) => client.emitSession({ id: 'user-b' }),
+    })
+    const templates = {
+      list: vi.fn(async () => ({ ok: true as const, data: [] })),
+      saveDraft: vi.fn(),
+      publish: vi.fn(),
+    }
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    renderApp(configured, Object.assign(fake, { templates, assignments }))
+
+    const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
+    const assignmentsHeading = screen.getByRole('heading', { name: 'Asignar checklist' })
+    expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
+    expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+    expect(templatesHeading).not.toBeInTheDocument()
+    expect(assignmentsHeading).not.toBeInTheDocument()
+    expect(fake.calls.signOut).toBe(1)
+
+    await submitCredentials('worker@example.test', 'secret')
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(templates.list).toHaveBeenCalledTimes(1)
+    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+  })
+
   it('signs out and returns to the sign-in form', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },

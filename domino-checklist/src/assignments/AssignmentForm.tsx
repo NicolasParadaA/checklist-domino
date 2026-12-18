@@ -116,7 +116,7 @@ export function AssignmentForm({ client }: { client: AssignmentsClient }) {
         <Stack spacing={2}>
           <TextField select required label="Versión publicada" value={versionId} disabled={busy}
             onChange={(event) => change(setVersionId, event.target.value)}
-            slotProps={{ select: { native: true } }}>
+            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
             <option value="">Selecciona una versión publicada</option>
             {versions.map((version) => (
               <option key={version.id} value={version.id}>{versionLabel(version)}</option>
@@ -124,7 +124,7 @@ export function AssignmentForm({ client }: { client: AssignmentsClient }) {
           </TextField>
           <TextField select required label="Trabajador" value={workerId} disabled={busy}
             onChange={(event) => change(setWorkerId, event.target.value)}
-            slotProps={{ select: { native: true } }}>
+            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
             <option value="">Selecciona un trabajador</option>
             {workers.map((worker) => (
               <option key={worker.id} value={worker.id}>{workerLabel(worker)}</option>
