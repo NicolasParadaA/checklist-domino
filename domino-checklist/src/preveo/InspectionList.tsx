@@ -14,7 +14,7 @@ export function InspectionSummary({ inspection }: { inspection: Inspection }) {
       <h2 className="font-semibold">{inspection.site} · {dateTime.format(inspection.completedAt)}</h2>
       {inspection.snapshot && <>
         <p className="text-sm text-slate-600">Demo · {inspection.snapshot.title} · v{inspection.snapshot.version}</p>
-        <p>Progreso: {inspection.snapshot.questions.length} de {inspection.snapshot.questions.length} · Cumplimiento: {score === null ? 'Sin datos' : score + '%'}</p>
+        <p>Progreso: {inspection.snapshot.questions.filter(question => question.answer !== undefined).length} de {inspection.snapshot.questions.length} · Cumplimiento: {score === null ? 'Sin datos' : score + '%'}</p>
         {inspection.snapshot.general?.note && <p>Observación general: {inspection.snapshot.general.note}</p>}
         {inspection.snapshot.general?.photo && (
           <Image src={inspection.snapshot.general.photo.src} alt={'Evidencia general: ' + inspection.snapshot.general.photo.name}
@@ -25,13 +25,13 @@ export function InspectionSummary({ inspection }: { inspection: Inspection }) {
       <p>Hallazgos abiertos: {inspection.openFindings} · Acciones pendientes: {inspection.pendingActions}</p>
       {inspection.snapshot && (
         <ul aria-label="Puntos de la inspección" className="space-y-3">
-          {inspection.snapshot.questions.map(question => <li key={question.id} className="border-t border-slate-100 pt-3">
-            <p className="font-medium">{question.id}. {question.text} · {
-              question.answer === 'complies' ? 'Cumple' : question.answer === 'doesNotComply' ? 'No cumple' : 'No aplica'}</p>
+          {inspection.snapshot.questions.map((question, index) => <li key={question.id} className="border-t border-slate-100 pt-3">
+            <p className="font-medium">{index + 1}. {question.text} · {
+              question.answer === undefined ? 'Sin responder' : question.answer === 'complies' ? 'Cumple' : question.answer === 'doesNotComply' ? 'No cumple' : 'No aplica'}</p>
             {question.finding && <p>Hallazgo abierto</p>}
             {question.evidence?.note && <p>Observación: {question.evidence.note}</p>}
             {question.evidence?.photo && (
-              <Image src={question.evidence.photo.src} alt={'Evidencia del punto ' + question.id + ': ' + question.evidence.photo.name}
+              <Image src={question.evidence.photo.src} alt={'Evidencia del punto ' + (index + 1) + ': ' + question.evidence.photo.name}
                 preview imageClassName="max-h-48 max-w-full object-contain" />
             )}
           </li>)}

@@ -7,7 +7,7 @@ import { ProgressBar } from 'primereact/progressbar'
 import { Link } from 'react-router'
 import { EvidenceDialog, type EvidenceTarget } from './EvidenceDialog'
 
-import { firstInvalid, type ChecklistDraft } from './completion'
+import { firstInvalid, requiresPhoto, type ChecklistDraft } from './completion'
 import { InspectionSummary } from './InspectionList'
 import type { Inspection } from './overview'
 
@@ -43,11 +43,11 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
   const [target, setTarget] = useState<EvidenceTarget | null>(null)
   const { site, answers, template } = draft
   const { questions } = template
-  const answered = Object.keys(answers).length
-  const progress = Math.round(100 * answered / questions.length)
-  const pending = questions.findIndex((_, index) => !answers[index])
+  const answered = questions.filter(question => answers[question.id] !== undefined).length
+  const progress = questions.length ? Math.round(100 * answered / questions.length) : 0
+  const pending = questions.findIndex(question => !answers[question.id])
 
-  const invalid = firstInvalid(draft, questions)
+  const invalid = firstInvalid(draft)
 
   function focusQuestion(index: number) {
     const heading = document.getElementById('question-' + index)
@@ -124,27 +124,32 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
               <span>{progress}%</span>
             </div>
             <ProgressBar value={progress} showValue={false} aria-label="Progreso del checklist" />
+            {questions.some(question => !question.required) && (
+              <p className="text-sm text-slate-600">Los puntos opcionales cuentan para el progreso, pero podés finalizar sin responderlos.</p>
+            )}
             <p className="text-sm text-slate-600">El borrador se pierde al recargar o cerrar la pestaña.</p>
           </div>
           <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white px-4">
             {questions.map((question, index) => {
-              const evidence = draft.evidence?.[index]
-              const needsNote = answers[index] === 'doesNotComply' && !evidence?.note?.trim()
-              return <section key={index} className="space-y-3 py-4">
+              const answer = answers[question.id]
+              const evidence = draft.evidence?.[question.id]
+              const needsNote = answer === 'doesNotComply' && !evidence?.note?.trim()
+              return <section key={question.id} className="space-y-3 py-4">
                 <h2 id={`question-${index}`} tabIndex={-1} className="scroll-mt-24 font-medium leading-snug">
-                  {question}
+                  {question.text}
                 </h2>
+                {!question.required && <p className="text-sm text-slate-600">Opcional</p>}
                 {submitAttempted && invalid?.index === index && <Message severity="error" text={invalid.message} className="w-full" />}
                 <div role="group" aria-labelledby={`question-${index}`} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {options.map(option => {
-                    const selected = answers[index] === option.value
+                  {options.filter(option => option.value !== 'notApplicable' || question.allowsNotApplicable).map(option => {
+                    const selected = answer === option.value
                     const darkLabel = selected && option.severity !== 'secondary'
                     return (
                       <Button key={option.value} type="button" size="small" label={option.label} icon={option.icon}
                         severity={selected ? option.severity : 'secondary'} outlined={!selected} aria-pressed={selected}
                         pt={{ label: { className: darkLabel ? 'text-slate-950' : '' } }}
                         className="min-h-11 w-full scroll-my-24 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
-                        onClick={() => onChange({ ...draft, answers: { ...answers, [index]: option.value } })} />
+                        onClick={() => onChange({ ...draft, answers: { ...answers, [question.id]: option.value } })} />
                     )
                   })}
                 </div>
@@ -152,17 +157,18 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
                 <Button type="button" text severity="secondary" size="small" className="min-h-11 max-w-full"
                   icon={evidence?.photo ? 'pi pi-image' : 'pi pi-camera'}
                   label={evidence?.photo || evidence?.note?.trim() ? 'Editar evidencia y nota' : 'Evidencia y nota'}
-                  aria-label={`Evidencia y nota: ${question}`} aria-describedby={needsNote ? `note-${index}` : undefined}
-                  onClick={() => setTarget({ id: index, title: question, focus: needsNote ? 'note' : 'photo' })} />
+                  aria-label={`Evidencia y nota: ${question.text}`} aria-describedby={needsNote ? `note-${index}` : undefined}
+                  onClick={() => setTarget({ id: question.id, title: question.text, focus: needsNote ? 'note' : 'photo',
+                    photoRequired: requiresPhoto(question, answer) })} />
               </section>
             })}
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Button type="button" severity="secondary" outlined icon="pi pi-camera" className="min-h-11"
               label={draft.evidence?.general?.photo ? 'Ver evidencia (foto)' : 'Agregar evidencia (foto)'}
-              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'photo' })} />
+              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'photo', photoRequired: false })} />
             <Button type="button" severity="secondary" outlined icon="pi pi-pencil" className="min-h-11" label="Observaciones"
-              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'note' })} />
+              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'note', photoRequired: false })} />
           </div>
         </div>
         <EvidenceDialog target={target} value={target ? draft.evidence?.[target.id] ?? {} : {}}

@@ -7,8 +7,9 @@ import { InputTextarea } from 'primereact/inputtextarea'
 
 type Photo = { name: string; src: string }
 export type Evidence = { note?: string; photo?: Photo }
-export type EvidenceTarget = { id: number | 'general'; title: string; focus: 'photo' | 'note' }
+export type EvidenceTarget = { id: string; title: string; focus: 'photo' | 'note'; photoRequired: boolean }
 type Fields = { value: Evidence; onChange: (next: Evidence) => void }
+type EvidenceFieldsProps = Fields & { photoRequired: boolean }
 type Props = Fields & { target: EvidenceTarget | null; onHide: () => void }
 
 export function EvidenceDialog({ target, onHide, ...fields }: Props) {
@@ -18,12 +19,12 @@ export function EvidenceDialog({ target, onHide, ...fields }: Props) {
         const field = document.getElementById(`evidence-${target?.focus}`)
         if (!field?.closest('[role="dialog"]')?.contains(document.activeElement)) field?.focus()
       }}>
-      {target && <EvidenceFields {...fields} />}
+      {target && <EvidenceFields {...fields} photoRequired={target.photoRequired} />}
     </Dialog>
   )
 }
 
-function EvidenceFields({ value, onChange }: Fields) {
+function EvidenceFields({ value, onChange, photoRequired }: EvidenceFieldsProps) {
   const reader = useRef<FileReader | null>(null)
   const [pending, setPending] = useState<Photo | 'reading' | null>(null)
   const [error, setError] = useState('')
@@ -52,7 +53,7 @@ function EvidenceFields({ value, onChange }: Fields) {
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <p className="text-sm font-semibold">Foto opcional · solo en esta pestaña</p>
+        <p className="text-sm font-semibold">Foto {photoRequired ? 'obligatoria para esta respuesta' : 'opcional'} · solo en esta pestaña</p>
         {value.photo && <Image src={value.photo.src} alt={`Vista previa: ${value.photo.name}`} preview
           imageClassName="max-h-48 max-w-full object-contain" />}
         {pending && <p role="status">Procesando foto…</p>}
