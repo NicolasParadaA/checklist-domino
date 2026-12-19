@@ -29,10 +29,17 @@ con respuestas y evidencias; un hallazgo abierto queda ligado a cada incumplimie
 en la memoria de la sesión y se pierden al recargar; no se crean acciones.
 
 En **Checklists** (`/preveo/checklists`) buscá por nombre o filtrá por estado.
-Solo se pueden iniciar versiones publicadas de la demo. El panel abre la de
-inspección v1. Cada plantilla conserva su propia inspección en curso con la
-sucursal y la versión originales. **Seguir después** vuelve a la biblioteca si
-empezaste ahí. No se crean ni publican plantillas reales.
+La biblioteca permite crear y editar borradores con nombre, descripción, secciones,
+preguntas ordenadas, obligatoriedad, tipo de respuesta y una regla de foto por pregunta.
+Los borradores incompletos se pueden guardar; publicar valida los campos y requiere
+confirmación. La vista previa reutiliza los controles móviles y mantiene respuestas y
+evidencias separadas del borrador. Guardar no publica ni aumenta la versión. Al editar
+una plantilla publicada se crea o reanuda un borrador vN+1,
+y la versión publicada anterior sigue disponible para inspecciones ya iniciadas.
+Solo se pueden iniciar las últimas versiones publicadas. Cada inspección conserva
+la sucursal y la versión originales. **Seguir después** vuelve a la biblioteca si
+empezaste ahí. Todo es una demostración en memoria: recargar pierde los cambios;
+no hay persistencia ni servicios de plantillas.
 
 ## Variables gestionadas por el propietario
 

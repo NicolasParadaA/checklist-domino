@@ -22,9 +22,11 @@ type Props = {
   fromLibrary: boolean
   onChange: (draft: ChecklistDraft) => void
   onComplete: (draft: ChecklistDraft) => Inspection
+  preview?: boolean
+  onClosePreview?: () => void
 }
 
-export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
+export function Checklist({ draft, fromLibrary, onChange, onComplete, preview = false, onClosePreview }: Props) {
   const back = fromLibrary ? '/checklists' : '/'
   const [finished, setFinished] = useState<Inspection | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -58,6 +60,7 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
   function jumpToQuestion() { focusQuestion(pending < 0 ? 0 : pending) }
 
   function requestCompletion() {
+    if (preview) return
     if (invalid) {
       setSubmitAttempted(true)
       focusQuestion(invalid.index)
@@ -98,11 +101,11 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
     <main className="min-h-dvh bg-slate-50 font-sans text-slate-900">
       <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col">
         <header className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
-          <Link to={back} aria-label={fromLibrary ? 'Volver a la biblioteca' : 'Volver al panel'}
+          {preview ? <Button text rounded icon="pi pi-times" aria-label="Cerrar vista previa" onClick={onClosePreview} /> : <Link to={back} aria-label={fromLibrary ? 'Volver a la biblioteca' : 'Volver al panel'}
             className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-blue-700 focus-visible:outline-2">
             <span aria-hidden="true" className="pi pi-arrow-left" />
-          </Link>
-          <h1 className="min-w-0 flex-1 text-center text-lg font-semibold">{template.title}</h1>
+          </Link>}
+          <h1 className="min-w-0 flex-1 text-center text-lg font-semibold">{preview ? `Vista previa · ${template.title}` : template.title}</h1>
           <Button text rounded icon="pi pi-ellipsis-v" aria-label="Acciones del checklist"
             className="min-h-11 min-w-11" aria-haspopup="menu" aria-controls="checklist-menu"
             aria-expanded={menuOpen} onClick={event => menu.current?.toggle(event)} />
@@ -118,7 +121,7 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
             <span>{site}</span>
             <span className="ml-auto text-xs font-medium text-slate-600">Demo · v{template.version}</span>
           </div>
-          <div className="space-y-2">
+          {!preview && <div className="space-y-2">
             <div role="status" className="flex items-center justify-between gap-2 text-sm font-semibold">
               <span>{answered} de {questions.length} puntos</span>
               <span>{progress}%</span>
@@ -128,13 +131,16 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
               <p className="text-sm text-slate-600">Los puntos opcionales cuentan para el progreso, pero podés finalizar sin responderlos.</p>
             )}
             <p className="text-sm text-slate-600">El borrador se pierde al recargar o cerrar la pestaña.</p>
-          </div>
+          </div>}
           <div className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white px-4">
             {questions.map((question, index) => {
               const answer = answers[question.id]
               const evidence = draft.evidence?.[question.id]
               const needsNote = answer === 'doesNotComply' && !evidence?.note?.trim()
+              const section = question.sectionId ? template.sections?.find(item => item.id === question.sectionId) : undefined
+              const startsSection = Boolean(section && questions[index - 1]?.sectionId !== question.sectionId)
               return <section key={question.id} className="space-y-3 py-4">
+                {startsSection && <div role="heading" aria-level={2} className="font-semibold text-slate-700">{section?.title}</div>}
                 <h2 id={`question-${index}`} tabIndex={-1} className="scroll-mt-24 font-medium leading-snug">
                   {question.text}
                 </h2>
@@ -177,7 +183,7 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
             : onChange({ ...draft, evidence: { ...draft.evidence, [target.id]: value } }))}
           onHide={() => setTarget(null)} />
         {completionError && <Message severity="error" text={completionError} className="mx-4 mb-2" />}
-        <footer className="sticky bottom-0 border-t border-slate-200 bg-white p-4">
+        {!preview && <footer className="sticky bottom-0 border-t border-slate-200 bg-white p-4">
           <div className="flex flex-col gap-2 sm:flex-row">
             <Link to={back} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 px-4 font-semibold text-blue-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
               <span aria-hidden="true" className="pi pi-bookmark" /> Seguir después
@@ -185,9 +191,9 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
             <Button type="button" icon="pi pi-check" label="Finalizar inspección" className="w-full min-h-12 flex-1"
               pt={{ label: { className: 'text-slate-950' } }} loading={isPending} disabled={isPending} onClick={requestCompletion} />
           </div>
-        </footer>
+        </footer>}
       </div>
-      <ConfirmDialog header="Confirmar finalización" visible={confirming} message={isPending
+      {!preview && <ConfirmDialog header="Confirmar finalización" visible={confirming} message={isPending
         ? 'Finalizando la inspección…'
         : `¿Finalizar la inspección de ${site}? El resultado se pierde al recargar o cerrar la pestaña.`}
         icon="pi pi-check" acceptLabel="Confirmar finalización" rejectLabel="Cancelar"
@@ -198,7 +204,7 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
           if (!cancel?.closest('[role="dialog"]')?.contains(document.activeElement)) cancel?.focus()
         }}
         pt={{ rejectButton: { id: 'cancel-completion' }, footer: { className: 'flex flex-wrap justify-end gap-2' } }}
-        className="mx-4 w-full max-w-md" />
+        className="mx-4 w-full max-w-md" />}
     </main>
   )
 }

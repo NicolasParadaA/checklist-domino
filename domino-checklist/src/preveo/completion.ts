@@ -9,7 +9,9 @@ export type ChecklistQuestion = {
   required: boolean
   allowsNotApplicable: boolean
   photoPolicy: PhotoPolicy
+  sectionId?: string
 }
+export type ChecklistSection = { id: string; title: string }
 export type ChecklistDraft = {
   template: ChecklistTemplate
   site: string
@@ -23,6 +25,8 @@ export type ChecklistTemplate = {
   version: number
   status: 'published' | 'draft'
   questions: readonly ChecklistQuestion[]
+  description?: string
+  sections?: readonly ChecklistSection[]
 }
 export type InspectionSnapshot = {
   templateId: string

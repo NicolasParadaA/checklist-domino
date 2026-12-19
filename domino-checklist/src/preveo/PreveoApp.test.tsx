@@ -1,12 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useNavigate } from 'react-router'
 import { expect, it, vi } from 'vitest'
 import { PreveoApp } from './PreveoApp'
 import { overview, totals, type Inspection } from './overview'
 
 // Canvas rendering is checked in a browser; the text alternative stays under test here.
 vi.mock('primereact/chart', () => ({ Chart: () => null }))
+
+function HistoryControls() {
+  const navigate = useNavigate()
+  return <>
+    <button onClick={() => navigate('/checklists/inspeccion-general')}>Abrir URL anterior</button>
+    <button onClick={() => navigate(-1)}>Back del historial</button>
+  </>
+}
 
 function openDashboard() {
   render(<MemoryRouter basename="/preveo" initialEntries={['/preveo']}><PreveoApp /></MemoryRouter>)
@@ -86,7 +94,9 @@ it('keeps the draft site and answers when the dashboard filter changes', async (
   screen.getByRole('textbox', { name: 'Sucursal' }).focus()
   await user.keyboard('{ArrowDown}{End}{Enter}')
   expect(screen.getByRole('textbox', { name: 'Sucursal' })).toHaveValue('Sucursal Norte')
-  await user.click(screen.getByRole('link', { name: 'Continuar checklist · Sucursal Centro' }))
+  const resume = screen.getByRole('link', { name: 'Continuar checklist · Sucursal Centro' })
+  expect(resume).toHaveAttribute('href', '/preveo/checklist')
+  await user.click(resume)
   expect(screen.getByText('Sucursal Centro')).toBeVisible()
   expect(screen.getByText('1 de 18 puntos')).toBeVisible()
   const resumed = within(screen.getByRole('group', { name: question }))
@@ -197,7 +207,7 @@ it('paginates the demo library and resets the page when filtering by name or sta
   const user = openDashboard()
   await user.click(screen.getByRole('link', { name: 'Checklists' }))
   expect(screen.getByRole('heading', { name: 'Checklists' })).toBeVisible()
-  expect(screen.getByRole('button', { name: 'Crear checklist' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Crear checklist' })).toBeEnabled()
   const table = within(screen.getByRole('region', { name: 'Tabla de checklists' }))
   expect(table.getByText('Publicado · v1')).toBeVisible()
   expect(table.getByText('Publicado · v2')).toBeVisible()
@@ -254,11 +264,214 @@ it('keeps execution drafts separate and completes the selected published version
   expect(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'No aplica', pressed: true })).toBeVisible()
 })
 
-it.each(['equipos-proteccion', 'inexistente'])('does not substitute the default checklist for %s', id => {
-  render(<MemoryRouter basename="/preveo" initialEntries={['/preveo/checklists/' + id]}><PreveoApp /></MemoryRouter>)
+it('keeps an in-progress published version pinned while editing and publishing the latest revision', async () => {
+  const user = openDashboard()
+  await user.click(screen.getByRole('link', { name: 'Iniciar checklist · Sucursal Centro' }))
+  await user.click(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'Cumple' }))
+  await user.click(screen.getByRole('link', { name: 'Seguir después' }))
+  await user.click(screen.getByRole('link', { name: 'Checklists' }))
+  const library = screen.getByRole('region', { name: 'Tabla de checklists' })
+  const originalRow = within(library).getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ })
+  await user.click(within(originalRow).getByRole('button', { name: 'Editar plantilla' }))
+  const name = screen.getByRole('textbox', { name: 'Nombre' })
+  await user.clear(name)
+  await user.type(name, 'Checklist v2 editado')
+  await user.click(screen.getByRole('button', { name: 'Publicar' }))
+  const confirmation = await screen.findByRole('dialog', { name: 'Confirmar publicación' })
+  await user.click(within(confirmation).getByRole('button', { name: 'Confirmar publicación' }))
+  expect(await screen.findByRole('heading', { name: 'Checklists' })).toBeVisible()
+  expect(screen.queryByRole('heading', { name: 'Editar checklist' })).not.toBeInTheDocument()
+  const search = screen.getByRole('searchbox', { name: 'Buscar por nombre' })
+  fireEvent.change(search, { target: { value: 'Checklist v2 editado' } })
+  const editedRow = within(screen.getByRole('region', { name: 'Tabla de checklists' })).getByRole('row', { name: /Checklist v2 editado.*Publicado.*v2/ })
+  const freshStart = within(editedRow).getByRole('link', { name: 'Iniciar: Checklist v2 editado' })
+  expect(freshStart).toHaveAttribute('href', '/preveo/checklists/inspeccion-general/2')
+  fireEvent.change(search, { target: { value: 'Checklist de inspección' } })
+  const oldRow = within(screen.getByRole('region', { name: 'Tabla de checklists' })).getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ })
+  const oldVersion = within(oldRow).getByRole('link', { name: 'Continuar · Sucursal Centro · v1: Checklist de inspección' })
+  expect(oldVersion).toHaveAttribute('href', '/preveo/checklists/inspeccion-general/1')
+  await user.click(oldVersion)
+  expect(screen.getByText('Demo · v1')).toBeVisible()
+  expect(screen.getByText('1 de 18 puntos')).toBeVisible()
+  expect(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'Cumple', pressed: true })).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Seguir después' }))
+  await user.click(screen.getByRole('link', { name: 'Inicio' }))
+  const resume = screen.getByRole('link', { name: 'Continuar checklist · Sucursal Centro' })
+  expect(resume).toHaveAttribute('href', '/preveo/checklist')
+  await user.click(resume)
+  expect(screen.getByText('Demo · v1')).toBeVisible()
+  expect(screen.getByText('1 de 18 puntos')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Seguir después' }))
+  expect(screen.getByRole('heading', { name: 'Hola, equipo' })).toBeVisible()
+})
+
+it.each(['dashboard', 'library'] as const)('preserves a completed v1 only on its current %s route entry', async route => {
+  openDashboard()
+  fireEvent.click(screen.getByRole('link', { name: 'Iniciar checklist · Sucursal Centro' }))
+  fireEvent.click(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'No aplica' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Seguir después' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Checklists' }))
+  const library = () => within(screen.getByRole('region', { name: 'Tabla de checklists' }))
+  const original = within(library().getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ }))
+  fireEvent.click(original.getByRole('button', { name: 'Editar plantilla' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre' }), { target: { value: 'Ruta T5b v2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirmar publicación' }))
+    .getByRole('button', { name: 'Confirmar publicación' }))
+  if (route === 'dashboard') {
+    fireEvent.click(screen.getByRole('link', { name: 'Inicio' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Continuar checklist · Sucursal Centro' }))
+  } else {
+    fireEvent.click(within(library().getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ }))
+      .getByRole('link', { name: 'Continuar · Sucursal Centro · v1: Checklist de inspección' }))
+  }
+  expect(screen.getByText('Demo · v1')).toBeVisible()
+  expect(screen.getByText('1 de 18 puntos')).toBeVisible()
+  for (const group of screen.getAllByRole('group').slice(1)) fireEvent.click(within(group).getByRole('button', { name: 'Cumple' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Finalizar inspección' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirmar finalización' }))
+    .getByRole('button', { name: 'Confirmar finalización' }))
+  const result = await screen.findByRole('region', { name: 'Inspección finalizada' })
+  expect(result).toHaveTextContent('Demo · Checklist de inspección · v1')
+  expect(result).toHaveTextContent('Progreso: 18 de 18 · Cumplimiento: 100%')
+  expect(result).toHaveTextContent('Extintores operativos, señalizados y con mantención · No aplica')
+  fireEvent.click(within(result).getByRole('link', { name: 'Volver al panel' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Checklists' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar por nombre' }), { target: { value: 'Ruta T5b v2' } })
+  fireEvent.click(within(library().getByRole('row', { name: /Ruta T5b v2.*Publicado.*v2/ }))
+    .getByRole('link', { name: 'Iniciar: Ruta T5b v2' }))
+  expect(screen.getByText('Demo · v2')).toBeVisible()
+  expect(screen.getByText('0 de 18 puntos')).toBeVisible()
+  expect(screen.queryByRole('button', { pressed: true })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('link', { name: 'Seguir después' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar por nombre' }), { target: { value: 'Checklist de inspección' } })
+  expect(screen.getByText('No hay checklists que coincidan con estos filtros.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Continuar · Sucursal Centro · v1: Checklist de inspección' })).not.toBeInTheDocument()
+})
+
+it('reopens the completed v1 snapshot unchanged after publishing and completing edited v2', async () => {
+  const user = openDashboard()
+  async function finishCurrent() {
+    for (const group of screen.getAllByRole('group')) fireEvent.click(within(group).getByRole('button', { name: 'Cumple' }))
+    await user.click(screen.getByRole('button', { name: 'Finalizar inspección' }))
+    const confirmation = await screen.findByRole('dialog', { name: 'Confirmar finalización' })
+    await user.click(within(confirmation).getByRole('button', { name: 'Confirmar finalización' }))
+    expect(await screen.findByRole('region', { name: 'Inspección finalizada' })).toBeVisible()
+    await user.click(screen.getByRole('link', { name: 'Volver al panel' }))
+  }
+  await user.click(screen.getByRole('link', { name: 'Iniciar checklist · Sucursal Centro' }))
+  await finishCurrent()
+  await user.click(screen.getByRole('link', { name: 'Checklists' }))
+  const table = screen.getByRole('region', { name: 'Tabla de checklists' })
+  const originalRow = within(table).getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ })
+  await user.click(within(originalRow).getByRole('button', { name: 'Editar plantilla' }))
+  const title = screen.getByRole('textbox', { name: 'Nombre' })
+  fireEvent.change(title, { target: { value: 'Checklist actualizada' } })
+  const question = screen.getAllByRole('textbox', { name: 'Pregunta' })[0]
+  fireEvent.change(question, { target: { value: 'Verificar extintor actualizado' } })
+  await user.click(screen.getByRole('button', { name: 'Publicar' }))
+  let confirmation = await screen.findByRole('dialog', { name: 'Confirmar publicación' })
+  await waitFor(() => expect(within(confirmation).getByRole('button', { name: 'Cancelar' })).toHaveFocus())
+  await user.click(within(confirmation).getByRole('button', { name: 'Cancelar' }))
+  expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Checklist actualizada')
+  expect(screen.getAllByRole('textbox', { name: 'Pregunta' })[0]).toHaveValue('Verificar extintor actualizado')
+  await user.click(screen.getByRole('button', { name: 'Publicar' }))
+  confirmation = await screen.findByRole('dialog', { name: 'Confirmar publicación' })
+  await user.click(within(confirmation).getByRole('button', { name: 'Confirmar publicación' }))
+  expect(await screen.findByRole('heading', { name: 'Checklists' })).toBeVisible()
+  const search = screen.getByRole('searchbox', { name: 'Buscar por nombre' })
+  await user.type(search, 'Checklist actualizada')
+  const updatedRow = within(screen.getByRole('region', { name: 'Tabla de checklists' })).getByRole('row', { name: /Checklist actualizada.*Publicado.*v2/ })
+  const start = within(updatedRow).getByRole('link', { name: 'Iniciar: Checklist actualizada' })
+  expect(start).toHaveAttribute('href', '/preveo/checklists/inspeccion-general/2')
+  await user.click(start)
+  await finishCurrent()
+  await user.click(screen.getByRole('link', { name: 'Ver todas' }))
+  const rows = screen.getAllByRole('button', { name: /Sucursal Centro/ })
+  await user.click(rows[0])
+  let summary = await screen.findByRole('dialog', { name: 'Resumen de inspección' })
+  expect(summary).toHaveTextContent('Demo · Checklist actualizada · v2')
+  expect(summary).toHaveTextContent('1. Verificar extintor actualizado · Cumple')
+  await user.keyboard('{Escape}')
+  await user.click(rows[1])
+  summary = await screen.findByRole('dialog', { name: 'Resumen de inspección' })
+  expect(summary).toHaveTextContent('Demo · Checklist de inspección · v1')
+  expect(summary).toHaveTextContent('1. Extintores operativos, señalizados y con mantención · Cumple')
+})
+
+it('keeps preview answers temporary and does not affect dashboard indicators', async () => {
+  const user = openDashboard()
+  await user.click(screen.getByRole('link', { name: 'Checklists' }))
+  await user.click(screen.getByRole('button', { name: 'Crear checklist' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre' }), { target: { value: 'Lista temporal' } })
+  await user.click(screen.getByRole('button', { name: 'Añadir pregunta' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Pregunta' }), { target: { value: 'Revisar acceso' } })
+  await user.click(screen.getByRole('button', { name: 'Vista previa' }))
+  const preview = await screen.findByRole('dialog', { name: 'Vista previa' })
+  await user.click(within(preview).getByRole('button', { name: 'Cumple' }))
+  await user.click(within(preview).getByRole('button', { name: 'Cerrar vista previa' }))
+  await waitFor(() => {
+    expect(preview).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Vista previa' })).toHaveFocus()
+  })
+  expect(screen.getByRole('textbox', { name: 'Nombre' })).toHaveValue('Lista temporal')
+  expect(screen.getByRole('textbox', { name: 'Pregunta' })).toHaveValue('Revisar acceso')
+  await user.click(screen.getByRole('button', { name: 'Vista previa' }))
+  const reopened = await screen.findByRole('dialog', { name: 'Vista previa' })
+  expect(within(reopened).getByRole('button', { name: 'Cumple', pressed: false })).toBeVisible()
+  expect(within(reopened).queryByRole('button', { name: 'Finalizar inspección' })).not.toBeInTheDocument()
+  await user.click(within(reopened).getByRole('button', { name: 'Cerrar vista previa' }))
+  await user.click(screen.getByRole('button', { name: 'Volver a Checklists' }))
+  expect(screen.getByText('3 resultados')).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Inicio' }))
+  const metrics = within(screen.getByRole('region', { name: 'Indicadores' }))
+  for (const value of ['86%', '24', '8', '5']) expect(metrics.getByText(value)).toBeVisible()
+})
+
+it('rejects an unknown explicit published version instead of opening the latest', () => {
+  render(<MemoryRouter basename="/preveo" initialEntries={['/preveo/checklists/inspeccion-general/999']}><PreveoApp /></MemoryRouter>)
   expect(screen.getByRole('heading', { name: 'Checklist no disponible' })).toBeVisible()
   expect(screen.queryByRole('group')).not.toBeInTheDocument()
+})
+
+it.each([
+  ['equipos-proteccion', 'Esta plantilla todavía es un borrador.'],
+  ['inexistente', 'No se encontró esa plantilla.'],
+])('does not substitute the default checklist for %s', (id, message) => {
+  render(<MemoryRouter basename="/preveo" initialEntries={['/preveo/checklists/' + id]}><PreveoApp /></MemoryRouter>)
+  expect(screen.getByRole('heading', { name: 'Checklist no disponible' })).toBeVisible()
+  expect(screen.getByText(message)).toBeVisible()
+  expect(screen.queryByRole('group')).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Volver a la biblioteca' })).toHaveAttribute('href', '/preveo/checklists')
+})
+
+it('uses a real memory-history Back to resume the unversioned route draft pinned to its original site', async () => {
+  const user = userEvent.setup()
+  render(<MemoryRouter basename="/preveo" initialEntries={['/preveo']}>
+    <PreveoApp />
+    <HistoryControls />
+  </MemoryRouter>)
+  const site = screen.getByRole('textbox', { name: 'Sucursal' })
+  site.focus()
+  await user.keyboard('{ArrowDown}{End}{Enter}')
+  fireEvent.click(screen.getByRole('button', { name: 'Abrir URL anterior' }))
+  expect(screen.getByText('Sucursal Norte')).toBeVisible()
+  fireEvent.click(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'Cumple' }))
+  fireEvent.click(screen.getByRole('link', { name: 'Seguir después' }))
+  screen.getByRole('textbox', { name: 'Sucursal' }).focus()
+  await user.keyboard('{ArrowDown}{Home}{Enter}')
+  const row = within(screen.getByRole('region', { name: 'Tabla de checklists' }))
+    .getByRole('row', { name: /Checklist de inspección.*Publicado.*v1/ })
+  fireEvent.click(within(row).getByRole('button', { name: 'Editar plantilla' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Nombre' }), { target: { value: 'Ruta T5b v2' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Publicar' }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Confirmar publicación' }))
+    .getByRole('button', { name: 'Confirmar publicación' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Back del historial' }))
+  expect(screen.getByText('Demo · v1')).toBeVisible()
+  expect(screen.getByText('Sucursal Norte')).toBeVisible()
+  expect(screen.getByText('1 de 18 puntos')).toBeVisible()
+  expect(within(screen.getAllByRole('group')[0]).getByRole('button', { name: 'Cumple', pressed: true })).toBeVisible()
 })
 
 async function startInspection() {

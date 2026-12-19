@@ -12,6 +12,8 @@ import type { ChecklistDraft, ChecklistTemplate } from './completion'
 type Props = {
   templates: ChecklistTemplate[]
   drafts: Partial<Record<string, ChecklistDraft>>
+  onCreate: () => void
+  onEdit: (template: ChecklistTemplate) => void
 }
 
 const statuses = [
@@ -21,7 +23,7 @@ const statuses = [
 ]
 const rows = 2
 
-export function ChecklistLibrary({ templates, drafts }: Props) {
+export function ChecklistLibrary({ templates, drafts, onCreate, onEdit }: Props) {
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('all')
   const [first, setFirst] = useState(0)
@@ -44,9 +46,9 @@ export function ChecklistLibrary({ templates, drafts }: Props) {
 
   function action(item: ChecklistTemplate) {
     if (item.status === 'draft') return <span className="text-sm text-slate-600">Sin publicar</span>
-    const draft = drafts[item.id]
+    const draft = drafts[`${item.id}@${item.version}`]
     const label = draft ? `Continuar · ${draft.site} · v${draft.template.version}` : 'Iniciar'
-    return <Link to={`/checklists/${item.id}`} aria-label={`${label}: ${item.title}`}
+    return <Link to={`/checklists/${item.id}/${item.version}`} aria-label={`${label}: ${item.title}`}
       className="inline-flex min-h-11 items-center rounded-xl px-3 font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2">
       {label}
     </Link>
@@ -59,9 +61,8 @@ export function ChecklistLibrary({ templates, drafts }: Props) {
           <h2 className="text-xl font-semibold">Checklists</h2>
           <p className="text-sm text-slate-600">Plantillas de la demo. Solo podés iniciar versiones publicadas.</p>
         </div>
-        <Button label="Crear checklist" icon="pi pi-plus" disabled aria-describedby="builder-notice" />
+        <Button label="Crear checklist" icon="pi pi-plus" onClick={onCreate} />
       </div>
-      <p id="builder-notice" className="text-sm text-slate-600">Próximamente vas a poder crear y publicar checklists.</p>
       <div className="grid gap-3 md:grid-cols-2">
         <label className="grid min-w-0 gap-1 text-sm font-medium">Buscar por nombre
           <InputText type="search" className="w-full min-w-0" value={query}
@@ -81,17 +82,17 @@ export function ChecklistLibrary({ templates, drafts }: Props) {
         <Button label="Restablecer filtros" outlined onClick={() => { setQuery(''); setStatus('all'); setFirst(0) }} />
       ) : <>
         <div role="region" aria-label="Tabla de checklists" className="hidden md:block">
-          <DataTable value={page} dataKey="id">
+          <DataTable value={page}>
             <Column field="title" header="Nombre" />
             <Column header="Estado y versión" body={state} />
-            <Column header="Acción" body={action} />
+            <Column header="Acción" body={(item: ChecklistTemplate) => <div className="flex flex-wrap items-center gap-2">{action(item)}<Button label={item.status === 'draft' ? 'Continuar editando' : 'Editar plantilla'} text onClick={() => onEdit(item)} /></div>} />
           </DataTable>
         </div>
         <ul aria-label="Fichas de checklists" className="divide-y divide-slate-200 md:hidden">
-          {page.map(item => <li key={item.id} className="space-y-2 py-3">
+          {page.map(item => <li key={`${item.id}@${item.version}`} className="space-y-2 py-3">
             <h3 className="font-semibold">{item.title}</h3>
             {state(item)}
-            <div>{action(item)}</div>
+            <div className="flex flex-wrap items-center gap-2">{action(item)}<Button label={item.status === 'draft' ? 'Continuar editando' : 'Editar plantilla'} text onClick={() => onEdit(item)} /></div>
           </li>)}
         </ul>
         <Paginator first={first} rows={rows} totalRecords={filtered.length} alwaysShow={false}

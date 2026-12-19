@@ -4,13 +4,15 @@ import { Avatar } from 'primereact/avatar'
 import { Badge } from 'primereact/badge'
 import { Button } from 'primereact/button'
 import { Dialog } from 'primereact/dialog'
+import { ChecklistBuilder } from './ChecklistBuilder'
 import { Dropdown } from 'primereact/dropdown'
 import { Menu } from 'primereact/menu'
 import { Sidebar } from 'primereact/sidebar'
-import { Link, NavLink, Route, Routes, useMatch } from 'react-router'
+import { Link, NavLink, Route, Routes, useLocation, useMatch } from 'react-router'
 import { Checklist } from './Checklist'
 import { ChecklistLibrary } from './ChecklistLibrary'
-import { defaultTemplate, templates } from './templates'
+import { defaultTemplate, templates as initialTemplates } from './templates'
+import type { ChecklistTemplate } from './completion'
 import { createCompletion, type ChecklistDraft } from './completion'
 import { Dashboard } from './Dashboard'
 import { InspectionList } from './InspectionList'
@@ -55,6 +57,35 @@ export function PreveoApp() {
   return <PrimeReactProvider><Reports /></PrimeReactProvider>
 }
 
+function ChecklistEntry({ draft, fromLibrary, onChange, onComplete }: {
+  draft?: ChecklistDraft
+  fromLibrary: boolean
+  onChange: (draft: ChecklistDraft) => void
+  onComplete: (draft: ChecklistDraft) => ReturnType<typeof createCompletion>
+}) {
+  const [completedDraft, setCompletedDraft] = useState<ChecklistDraft | null>(null)
+  const currentDraft = completedDraft ?? draft
+  if (!currentDraft || currentDraft.template.status !== 'published') {
+    return <main className="space-y-4 p-6 font-sans text-slate-900">
+      <h1 className="text-xl font-semibold">Checklist no disponible</h1>
+      <p>{currentDraft ? 'Esta plantilla todavía es un borrador.' : 'No se encontró esa plantilla.'}</p>
+      <Link className="inline-flex min-h-11 items-center text-blue-700" to="/checklists">Volver a la biblioteca</Link>
+    </main>
+  }
+  return <Checklist key={`${currentDraft.template.id}@${currentDraft.template.version}`} draft={currentDraft} fromLibrary={fromLibrary}
+    onChange={onChange} onComplete={draftToFinish => {
+      const inspection = onComplete(draftToFinish)
+      setCompletedDraft(draftToFinish)
+      return inspection
+    }} />
+}
+
+function ChecklistPreview({ template, site, onClose }: { template: ChecklistTemplate; site: string; onClose: () => void }) {
+  const [draft, setDraft] = useState<ChecklistDraft>({ template, site, answers: {} })
+  return <Checklist preview draft={draft} fromLibrary onChange={setDraft}
+    onComplete={() => { throw new Error('La vista previa no finaliza inspecciones') }} onClosePreview={onClose} />
+}
+
 function Reports() {
   const [today, setToday] = useState(() => new Date())
   const [inspections, setInspections] = useState(() => sampleInspections(today))
@@ -64,12 +95,27 @@ function Reports() {
   const [accountOpen, setAccountOpen] = useState(false)
   const [dialog, setDialog] = useState<'about' | 'alerts' | null>(null)
   const [drafts, setDrafts] = useState<Partial<Record<string, ChecklistDraft>>>({})
+  const [catalog, setCatalog] = useState<ChecklistTemplate[]>(initialTemplates)
+  const [builderTemplate, setBuilderTemplate] = useState<ChecklistTemplate | null>(null)
+  const [builderOpen, setBuilderOpen] = useState(false)
+  const [previewTemplate, setPreviewTemplate] = useState<ChecklistTemplate | null>(null)
   const completionId = useRef(0)
+  const templateId = useRef(0)
   const account = useRef<Menu>(null)
+  const location = useLocation()
   const checklistRoute = useMatch('/checklist')
   const libraryRoute = useMatch('/checklists/:templateId')
+  const versionedLibraryRoute = useMatch('/checklists/:templateId/:version')
   const selectedSite = site === allSites ? sites[0] : site
-  const defaultDraft = drafts[defaultTemplate.id]
+  function versionKey(template: ChecklistTemplate) { return `${template.id}@${template.version}` }
+  function latestPublished(id: string) {
+    return catalog.filter(item => item.id === id && item.status === 'published').sort((a, b) => b.version - a.version)[0]
+  }
+  const libraryTemplates = catalog.filter(item => item.status === 'draft' || latestPublished(item.id)?.version === item.version || Boolean(drafts[versionKey(item)]))
+  const latestDefault = latestPublished(defaultTemplate.id) ?? defaultTemplate
+  const defaultDraft = Object.values(drafts)
+    .filter((draft): draft is ChecklistDraft => Boolean(draft && draft.template.id === defaultTemplate.id))
+    .sort((left, right) => right.template.version - left.template.version)[0]
 
   function complete(draftToFinish: ChecklistDraft) {
     const completedAt = new Date()
@@ -78,24 +124,76 @@ function Reports() {
     setInspections(rows => [inspection, ...rows])
     setDrafts(current => {
       const next = { ...current }
-      delete next[draftToFinish.template.id]
+      delete next[versionKey(draftToFinish.template)]
       return next
     })
     return inspection
   }
 
-  if (checklistRoute || libraryRoute) {
-    const selected = checklistRoute ? defaultTemplate : templates.find(item => item.id === libraryRoute?.params.templateId)
-    if (!selected || selected.status !== 'published') {
-      return <main className="space-y-4 p-6 font-sans text-slate-900">
-        <h1 className="text-xl font-semibold">Checklist no disponible</h1>
-        <p>{selected ? 'Esta plantilla todavía es un borrador.' : 'No se encontró esa plantilla.'}</p>
-        <Link className="inline-flex min-h-11 items-center text-blue-700" to="/checklists">Volver a la biblioteca</Link>
-      </main>
-    }
-    const draft = drafts[selected.id] ?? { template: selected, site: selectedSite, answers: {} }
-    return <Checklist key={selected.id} draft={draft} fromLibrary={Boolean(libraryRoute)}
-      onChange={updated => setDrafts(current => ({ ...current, [selected.id]: updated }))} onComplete={complete} />
+  function storeTemplateRevision(current: ChecklistTemplate[], template: ChecklistTemplate) {
+    if (current.some(item => item.id === template.id && item.version === template.version && item.status === 'published')) return current
+    return [...current.filter(item => !(item.id === template.id && item.version === template.version)), template]
+  }
+  function saveDraft(template: ChecklistTemplate) {
+    setCatalog(current => storeTemplateRevision(current, template))
+    setBuilderTemplate(template)
+  }
+  function publishTemplate(template: ChecklistTemplate) {
+    setCatalog(current => storeTemplateRevision(current, template))
+    setBuilderOpen(false)
+    setBuilderTemplate(null)
+    setPreviewTemplate(null)
+  }
+  function editTemplate(template: ChecklistTemplate) {
+    const published = latestPublished(template.id)
+    const resumable = template.status === 'draft'
+      && (!published || template.version === published.version + 1) ? template : undefined
+    const draft = resumable ?? (published
+      ? catalog.find(item => item.id === published.id && item.status === 'draft' && item.version === published.version + 1)
+        ?? { ...published, version: published.version + 1, status: 'draft' as const }
+      : template)
+    setCatalog(current => current.some(item => item.id === draft.id && item.version === draft.version)
+      ? current : [...current, draft])
+    setBuilderTemplate(draft)
+    setBuilderOpen(true)
+  }
+
+  if (builderOpen && builderTemplate) {
+    return <>
+      <ChecklistBuilder initial={builderTemplate} previewOpen={previewTemplate !== null}
+        onCancel={() => { setBuilderOpen(false); setBuilderTemplate(null) }}
+        onSave={saveDraft} onPreview={setPreviewTemplate} onPublish={publishTemplate} />
+      <Dialog header="Vista previa" visible={previewTemplate !== null} onHide={() => setPreviewTemplate(null)} modal className="mx-4 w-full max-w-3xl">
+        {previewTemplate && <ChecklistPreview key={`preview-${previewTemplate.id}-${previewTemplate.version}`} template={previewTemplate} site={selectedSite} onClose={() => setPreviewTemplate(null)} />}
+      </Dialog>
+    </>
+  }
+
+  if (checklistRoute || libraryRoute || versionedLibraryRoute) {
+    const route = versionedLibraryRoute ?? libraryRoute
+    const requested = versionedLibraryRoute?.params.version
+      ? catalog.find(item => item.id === versionedLibraryRoute.params.templateId && item.status === 'published' && item.version === Number(versionedLibraryRoute.params.version))
+      : undefined
+    const routeLatest = latestPublished(route?.params.templateId ?? '')
+    const requestedAllowed = Boolean(requested && (routeLatest?.version === requested.version || drafts[versionKey(requested)]))
+    const retainedDraft = route && !versionedLibraryRoute
+      ? Object.values(drafts).filter((item): item is ChecklistDraft => Boolean(item && item.template.id === route.params.templateId))
+        .sort((left, right) => right.template.version - left.template.version)[0]
+      : undefined
+    const unpublishedTemplate = route && !versionedLibraryRoute
+      ? catalog.filter(item => item.id === route.params.templateId && item.status === 'draft')
+        .sort((left, right) => right.version - left.version)[0]
+      : undefined
+    const selected = checklistRoute ? defaultDraft?.template ?? latestDefault : versionedLibraryRoute
+      ? requested && requestedAllowed ? requested : undefined
+      : retainedDraft?.template ?? routeLatest ?? unpublishedTemplate
+    const draft = selected
+      ? selected.status === 'published'
+        ? drafts[versionKey(selected)] ?? { template: selected, site: selectedSite, answers: {} }
+        : { template: selected, site: selectedSite, answers: {} }
+      : undefined
+    return <ChecklistEntry key={location.key} draft={draft} fromLibrary={Boolean(libraryRoute || versionedLibraryRoute)}
+      onChange={updated => setDrafts(current => ({ ...current, [versionKey(updated.template)]: updated }))} onComplete={complete} />
   }
 
   const filtered = inspections.filter(row => site === allSites || row.site === site)
@@ -150,7 +248,9 @@ function Reports() {
                 <Dashboard report={report} period={period} onPeriod={setPeriod} />
               </>
             } />
-            <Route path="checklists" element={<ChecklistLibrary templates={templates} drafts={drafts} />} />
+            <Route path="checklists" element={<ChecklistLibrary templates={libraryTemplates} drafts={drafts}
+              onCreate={() => { setBuilderTemplate({ id: `plantilla-demo-${++templateId.current}`, title: '', description: '', version: 1, status: 'draft', questions: [] }); setBuilderOpen(true) }}
+              onEdit={editTemplate} />} />
             <Route path="inspecciones" element={
               <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2">
