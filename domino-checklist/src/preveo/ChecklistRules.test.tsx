@@ -112,6 +112,42 @@ it('shows the current answer photo rule and enforces nonconformance photo plus i
   expect(within(summary).getByAltText('Evidencia del punto 3: incumplimiento.png')).toBeVisible()
 })
 
+it('keeps general evidence separate from an authored general question photo requirement', async () => {
+  const template: ChecklistTemplate = {
+    ...authoredTemplate,
+    questions: [{ ...authoredTemplate.questions[3], id: 'general', text: 'Pregunta general', photoPolicy: 'anyAnswered' }],
+  }
+  const user = mount(template)
+  await user.click(screen.getByRole('button', { name: 'Agregar evidencia (foto)' }))
+  let evidence = within(await screen.findByRole('dialog', { name: 'Inspección general' }))
+  await user.upload(evidence.getByLabelText('Archivo de foto'), new File(['general'], 'general.png', { type: 'image/png' }))
+  fireEvent.load(await evidence.findByAltText('Comprobando: general.png'))
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+  await user.click(within(screen.getByRole('group', { name: 'Pregunta general' })).getByRole('button', { name: 'Cumple' }))
+  await user.click(screen.getByRole('button', { name: 'Evidencia y nota: Pregunta general' }))
+  evidence = within(await screen.findByRole('dialog', { name: 'Pregunta general' }))
+  expect(evidence.queryByAltText('Vista previa: general.png')).not.toBeInTheDocument()
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Finalizar inspección' }))
+  expect(screen.getByText('La foto del punto 1 es obligatoria para esta respuesta.')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Evidencia y nota: Pregunta general' }))
+  evidence = within(await screen.findByRole('dialog', { name: 'Pregunta general' }))
+  await user.upload(evidence.getByLabelText('Archivo de foto'), new File(['question'], 'question.png', { type: 'image/png' }))
+  fireEvent.load(await evidence.findByAltText('Comprobando: question.png'))
+  await user.keyboard('{Escape}')
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Finalizar inspección' }))
+  const confirm = await screen.findByRole('dialog', { name: 'Confirmar finalización' })
+  await user.click(within(confirm).getByRole('button', { name: 'Confirmar finalización' }))
+  const summary = await screen.findByRole('region', { name: 'Inspección finalizada' })
+  expect(within(summary).getByAltText('Evidencia general: general.png')).toBeVisible()
+  expect(within(summary).getByAltText('Evidencia del punto 1: question.png')).toBeVisible()
+})
+
 it('requires a photo for any answered item, but leaves optional and general photos optional', async () => {
   const user = mount()
   const required = within(screen.getByRole('group', { name: 'Pregunta requerida' }))

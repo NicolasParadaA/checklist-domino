@@ -7,7 +7,7 @@ import { InputTextarea } from 'primereact/inputtextarea'
 
 type Photo = { name: string; src: string }
 export type Evidence = { note?: string; photo?: Photo }
-export type EvidenceTarget = { id: string; title: string; focus: 'photo' | 'note'; photoRequired: boolean }
+export type EvidenceTarget = { id: string | null; title: string; focus: 'photo' | 'note'; photoRequired: boolean }
 type Fields = { value: Evidence; onChange: (next: Evidence) => void }
 type EvidenceFieldsProps = Fields & { photoRequired: boolean }
 type Props = Fields & { target: EvidenceTarget | null; onHide: () => void }

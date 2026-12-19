@@ -165,14 +165,16 @@ export function Checklist({ draft, fromLibrary, onChange, onComplete }: Props) {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Button type="button" severity="secondary" outlined icon="pi pi-camera" className="min-h-11"
-              label={draft.evidence?.general?.photo ? 'Ver evidencia (foto)' : 'Agregar evidencia (foto)'}
-              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'photo', photoRequired: false })} />
+              label={draft.generalEvidence?.photo ? 'Ver evidencia (foto)' : 'Agregar evidencia (foto)'}
+              onClick={() => setTarget({ id: null, title: 'Inspección general', focus: 'photo', photoRequired: false })} />
             <Button type="button" severity="secondary" outlined icon="pi pi-pencil" className="min-h-11" label="Observaciones"
-              onClick={() => setTarget({ id: 'general', title: 'Inspección general', focus: 'note', photoRequired: false })} />
+              onClick={() => setTarget({ id: null, title: 'Inspección general', focus: 'note', photoRequired: false })} />
           </div>
         </div>
-        <EvidenceDialog target={target} value={target ? draft.evidence?.[target.id] ?? {} : {}}
-          onChange={value => target && onChange({ ...draft, evidence: { ...draft.evidence, [target.id]: value } })}
+        <EvidenceDialog target={target} value={(target && (target.id === null ? draft.generalEvidence : draft.evidence?.[target.id])) ?? {}}
+          onChange={value => target && (target.id === null
+            ? onChange({ ...draft, generalEvidence: value })
+            : onChange({ ...draft, evidence: { ...draft.evidence, [target.id]: value } }))}
           onHide={() => setTarget(null)} />
         {completionError && <Message severity="error" text={completionError} className="mx-4 mb-2" />}
         <footer className="sticky bottom-0 border-t border-slate-200 bg-white p-4">

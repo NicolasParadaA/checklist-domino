@@ -15,6 +15,7 @@ export type ChecklistDraft = {
   site: string
   answers: Partial<Record<string, Answer>>
   evidence?: Partial<Record<string, Evidence>>
+  generalEvidence?: Evidence
 }
 export type ChecklistTemplate = {
   id: string
@@ -86,6 +87,6 @@ export function createCompletion(draft: ChecklistDraft, id: string, completedAt:
   return {
     id, site: draft.site, completedAt, complies, doesNotComply,
     openFindings: doesNotComply, pendingActions: 0,
-    snapshot: { templateId: draft.template.id, title, version, questions: questionSnapshots, general: draft.evidence?.general },
+    snapshot: { templateId: draft.template.id, title, version, questions: questionSnapshots, general: draft.generalEvidence },
   }
 }
