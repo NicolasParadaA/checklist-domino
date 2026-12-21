@@ -29,6 +29,7 @@ function createBackend() {
       select: [] as string[],
       eq: [] as Array<[string, string]>,
       maybeSingle: 0,
+      rpc: [] as Array<{ name: string; args: Record<string, unknown> }>,
     },
   }
 
@@ -75,6 +76,10 @@ function createBackend() {
       state.calls.from.push(table)
       return query
     },
+    async rpc(name: string, args: Record<string, unknown>) {
+      state.calls.rpc.push({ name, args })
+      return { data: [], error: null }
+    },
   }
 
   return { state, client }
@@ -96,6 +101,22 @@ describe('createAuthClient', () => {
     expect(factoryCalls).toEqual([
       { url: 'https://demo-project.supabase.co', publishableKey: 'sb_publishable_demo' },
     ])
+  })
+
+  it('binds inspection history to the same factory-created session client', async () => {
+    const backend = createBackend()
+    const { authClient, factoryCalls } = createClientUnderTest(backend)
+
+    expect(authClient.inspectionHistory).toBeDefined()
+    await expect(authClient.inspectionHistory?.list()).resolves.toEqual({ ok: true, data: [] })
+    expect(factoryCalls).toHaveLength(1)
+    expect(backend.state.calls.rpc).toEqual([{
+      name: 'checklist_inspection_history',
+      args: { p_area: null, p_from: null, p_to: null, p_worker_id: null },
+    }])
+    expect(backend.state.calls.signIn).toEqual([])
+    expect(backend.state.calls.signOut).toBe(0)
+    expect(backend.state.calls.from).toEqual([])
   })
 
   it('signs in with the submitted email and password', async () => {
