@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import type { InspectionHistoryClient, InspectionHistoryResult } from '../inspections/inspectionHistoryClient'
 import type { SupabaseConfigResult } from '../lib/supabaseConfig'
 import { createFakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
@@ -50,6 +51,43 @@ describe('AuthApp configuration boundary', () => {
 })
 
 describe('AuthApp sign-in and role view', () => {
+  it('never displays an administrator history response after switching to a worker', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-b' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'worker' },
+      },
+    })
+    let finish!: (result: InspectionHistoryResult) => void
+    const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
+    renderApp(configured, Object.assign(fake, { inspectionHistory: { list } }))
+    const heading = { name: 'Historial de inspecciones' }
+    await screen.findByText('Rol asignado: Trabajador')
+    expect(screen.queryByRole('heading', heading)).not.toBeInTheDocument()
+    expect(list).not.toHaveBeenCalled()
+
+    act(() => fake.emitSession({ id: 'user-a' }))
+    expect(await screen.findByRole('heading', heading)).toBeInTheDocument()
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    act(() => fake.emitSession({ id: 'user-b' }))
+    await screen.findByText('Rol asignado: Trabajador')
+    await act(async () => {
+      finish({ ok: true, data: [{
+        workerId: '44444444-4444-4444-8444-444444444444',
+        assignmentId: '99999999-9999-4999-8999-999999999999',
+        attemptId: '11111111-1111-4111-8111-111111111111', attemptNo: 1,
+        templateVersionId: '22222222-2222-4222-8222-222222222222',
+        title: 'Registro tardío', area: 'vehicles', version: 1,
+        items: ['Baliza'], answers: [{ result: 'conforme', observation: null }],
+        status: 'submitted', submittedAt: '2026-01-10T15:00:00Z',
+      }] })
+    })
+    expect(screen.queryByRole('heading', heading)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Registro tardío/)).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
   it('mounts the template editor only for the confirmed administrator, not the next worker session', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
