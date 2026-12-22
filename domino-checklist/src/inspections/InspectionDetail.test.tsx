@@ -37,6 +37,7 @@ const rejected = (reason: 'invalid' | 'stale' | 'unauthorized' | 'already-submit
   vi.fn<Submit>(async () => ({ ok: false, reason }))
 const readOf = (data: OpenedInspection) => vi.fn<ReadAttempt>(async () => ({ ok: true, data }))
 const failedRead = () => vi.fn<ReadAttempt>(async () => ({ ok: false, reason: 'unconfirmed' }))
+const rejectedRead = () => vi.fn<ReadAttempt>().mockRejectedValue(new Error('private read detail'))
 
 function deferred<T>() {
   let settle!: (value: T) => void
@@ -128,6 +129,7 @@ it('confirms Enviada once, then adds the stored time of the matching read', asyn
 it.each([
   ['fails', () => failedRead()],
   ['returns another attempt', () => readOf({ ...sent, attemptId: otherAttemptId })],
+  ['rejects', () => rejectedRead()],
 ] as const)('keeps the confirmed send without inventing a time when the read-back %s', async (_label, read) => {
   const submit = accepted()
   const { user, onConfirmed } = renderDetail({ submit, readAttempt: read() })
@@ -157,6 +159,38 @@ it('starts no read-back when the confirmation callback closes the view', async (
   expect(onConfirmed).toHaveBeenCalledTimes(1)
   // Nothing waits for the closed view any more, so it must not read the assignment back.
   expect(readAttempt).not.toHaveBeenCalled()
+})
+
+it.each(['submit', 'read'] as const)('allows only another check after the %s promise rejects', async (failure) => {
+  const submit = failure === 'submit'
+    ? vi.fn<Submit>().mockRejectedValue(new Error('private submit detail'))
+    : rejected('unconfirmed')
+  const readAttempt = failure === 'read' ? rejectedRead() : failedRead()
+  const { user, onConfirmed } = renderDetail({ submit, readAttempt })
+
+  await answerAll(user)
+  await user.click(sendButton())
+
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ assignmentId: 'assignment-1', answers })
+  expect(readAttempt).toHaveBeenCalledExactlyOnceWith('assignment-1')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(UNCONFIRMED)
+  expect(screen.queryByText(/private (submit|read) detail/)).not.toBeInTheDocument()
+  expect(sendButton()).toBeDisabled()
+  expect(screen.getByLabelText('Observación de Señalización')).toBeDisabled()
+  expect(checkButton()).toBeEnabled()
+  expect(onConfirmed).not.toHaveBeenCalled()
+
+  readAttempt.mockResolvedValueOnce({ ok: true, data: sent })
+  await user.click(checkButton())
+
+  expect(readAttempt).toHaveBeenNthCalledWith(2, 'assignment-1')
+  expect(readAttempt).toHaveBeenCalledTimes(2)
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('alert')).toHaveTextContent(SENT_WITH_TIME)
+  expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+  expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+  expect(onConfirmed).toHaveBeenCalledExactlyOnceWith(sent)
 })
 
 it('starts one POST when the worker double-clicks Enviar', async () => {
@@ -305,19 +339,21 @@ it('ignores a late send result once another assignment is shown', async () => {
 
 it('ignores a late read result once the detail is unmounted', async () => {
   const read = deferred<InspectionsResult<OpenedInspection>>()
-  const { user, onConfirmed, unmount } = renderDetail({
-    submit: accepted(), readAttempt: vi.fn<ReadAttempt>(() => read.promise),
-  })
+  const submit = rejected('unconfirmed')
+  const readAttempt = vi.fn<ReadAttempt>(() => read.promise)
+  const { user, onConfirmed, unmount } = renderDetail({ submit, readAttempt })
 
   await answerAll(user)
   await user.click(sendButton())
-  const told = onConfirmed.mock.calls.length
+  expect(screen.getByRole('status')).toHaveTextContent('Comprobando si el envío quedó registrado…')
+  expect(onConfirmed).not.toHaveBeenCalled()
 
   unmount()
   await act(async () => { read.settle({ ok: true, data: sent }) })
 
-  // The stored time of a read nobody waits for any more confirms nothing new.
-  expect(onConfirmed.mock.calls.length).toBe(told)
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(readAttempt).toHaveBeenCalledExactlyOnceWith('assignment-1')
+  expect(onConfirmed).not.toHaveBeenCalled()
 })
 
 it('updates the read-only status after a fresh read of the same assignment', () => {
@@ -327,4 +363,50 @@ it('updates the read-only status after a fresh read of the same assignment', () 
   expect(screen.getByRole('alert').textContent).toBe(SENT_WITH_TIME)
   expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+it('keeps a writable detail confirmed after a fresh stored attempt and a later stale snapshot', () => {
+  const submission = { submit: vi.fn<Submit>(), readAttempt: vi.fn<ReadAttempt>() }
+  const { rerender, onConfirmed } = renderDetail(submission)
+  expect(screen.getByRole('alert')).toHaveTextContent(NOT_SENT)
+  expect(sendButton()).toBeEnabled()
+
+  rerender(<InspectionDetail inspection={sent} submission={submission} onConfirmed={onConfirmed} />)
+  expect(screen.getByRole('alert')).toHaveTextContent(SENT_WITH_TIME)
+  expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+
+  rerender(<InspectionDetail inspection={unsent} submission={submission} onConfirmed={onConfirmed} />)
+  expect(screen.getByRole('alert')).toHaveTextContent(SENT_WITH_TIME)
+  expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+  expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(submission.submit).not.toHaveBeenCalled()
+  expect(submission.readAttempt).not.toHaveBeenCalled()
+  expect(onConfirmed).not.toHaveBeenCalled()
+})
+
+it('does not emit a late local confirmation after a same-assignment stored snapshot takes over', async () => {
+  const read = deferred<InspectionsResult<OpenedInspection>>()
+  const submission = {
+    submit: rejected('unconfirmed'),
+    readAttempt: vi.fn<ReadAttempt>(() => read.promise),
+  }
+  const { user, onConfirmed, rerender } = renderDetail(submission)
+  await answerAll(user)
+  await user.click(sendButton())
+  expect(screen.getByRole('status')).toHaveTextContent('Comprobando si el envío quedó registrado…')
+  expect(onConfirmed).not.toHaveBeenCalled()
+
+  rerender(<InspectionDetail inspection={sent} submission={submission} onConfirmed={onConfirmed} />)
+  rerender(<InspectionDetail inspection={unsent} submission={submission} onConfirmed={onConfirmed} />)
+  await act(async () => { read.settle({ ok: true, data: sent }) })
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(SENT_WITH_TIME)
+  expect(screen.getByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(submission.submit).toHaveBeenCalledTimes(1)
+  expect(submission.readAttempt).toHaveBeenCalledExactlyOnceWith('assignment-1')
+  expect(onConfirmed).not.toHaveBeenCalled()
 })

@@ -1,5 +1,5 @@
 import { Alert, Button, Stack, Typography } from '@mui/material'
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
 import { InspectionForm } from './InspectionForm'
 import type {
@@ -104,9 +104,11 @@ export function InspectionDetail({
   onConfirmed?: (confirmed: OpenedInspection) => void
 }) {
   const { id, items } = inspection
-  const [phase, setPhase] = useState<Phase>(() => initialPhase(inspection))
+  const fromRead = initialPhase(inspection)
+  const hasStoredAttempt = fromRead.kind === 'confirmed'
+  const [phase, setPhase] = useState<Phase>(() => fromRead)
   const [shownId, setShownId] = useState(id)
-  /** Bumped whenever this detail is replaced or unmounted: older results are stale. */
+  /** Bumped whenever a different snapshot takes over or the detail unmounts. */
   const session = useRef(0)
   /** The send currently in flight; the guard is synchronous, so one click is one POST. */
   const pending = useRef<number | null>(null)
@@ -115,15 +117,19 @@ export function InspectionDetail({
   // A different assignment is another detail: no state of the old one survives.
   if (shownId !== id) {
     setShownId(id)
-    setPhase(initialPhase(inspection))
+    setPhase(fromRead)
+  } else if (fromRead.kind === 'confirmed' && (
+    phase.kind !== 'confirmed' || phase.attemptId !== fromRead.attemptId || phase.submittedAt !== fromRead.submittedAt
+  )) {
+    setPhase(fromRead)
   }
 
-  useEffect(() => () => {
-    // Unmounting or switching assignment abandons every pending write and read.
+  useLayoutEffect(() => () => {
+    // A new assignment, stored-attempt snapshot or unmount abandons pending UI work.
     session.current += 1
     pending.current = null
     notified.current = false
-  }, [id])
+  }, [id, hasStoredAttempt])
 
   function confirm(attempt: Attempt) {
     setPhase({ kind: 'confirmed', ...attempt })
@@ -136,10 +142,15 @@ export function InspectionDetail({
     const assignmentId = id
     // Only a read of the same assignment may settle a doubt about the send.
     setPhase((current) => (current.kind === 'confirmed' ? current : { kind: 'checking' }))
-    const read = await client.readAttempt(assignmentId)
+    let read: InspectionsResult<OpenedInspection> | undefined
+    try {
+      read = await client.readAttempt(assignmentId)
+    } catch {
+      // A rejected read settles nothing, just like an unconfirmed read result.
+    }
     if (session.current !== token) return
     pending.current = null
-    const stored = read.ok ? storedAttempt(read.data, assignmentId, expectedAttemptId) : null
+    const stored = read?.ok ? storedAttempt(read.data, assignmentId, expectedAttemptId) : null
     if (stored) {
       confirm(stored)
       return
@@ -150,13 +161,21 @@ export function InspectionDetail({
 
   async function send(answers: readonly InspectionAnswer[]) {
     const client = submission
-    if (!client || pending.current !== null) return
+    if (!client || hasStoredAttempt || pending.current !== null) return
     const assignmentId = id
     const token = ++session.current
     pending.current = token
     setPhase({ kind: 'sending' })
 
-    const sent = await client.submit({ assignmentId, answers })
+    let sent: InspectionsResult<SubmittedInspection>
+    try {
+      sent = await client.submit({ assignmentId, answers })
+    } catch {
+      if (session.current !== token) return
+      // A rejected promise does not prove that the POST was not stored.
+      await readBack(client, token, { kind: 'uncertain' })
+      return
+    }
     if (session.current !== token) return
 
     if (sent.ok) {
@@ -186,15 +205,15 @@ export function InspectionDetail({
 
   async function checkAgain() {
     const client = submission
-    if (!client || pending.current !== null) return
+    if (!client || hasStoredAttempt || pending.current !== null) return
     const token = ++session.current
     pending.current = token
     await readBack(client, token, { kind: 'uncertain' })
   }
 
-  // Without a submission the detail is a pure view of its props: a fresh read of the
-  // same assignment replaces the status instead of keeping the first one.
-  const shown = submission === undefined ? initialPhase(inspection) : phase
+  // Read-only reflects props. A writable detail honors a stored attempt over pending UI work.
+  // Once stored, a later stale snapshot cannot reopen the writable form.
+  const shown = submission === undefined || hasStoredAttempt ? fromRead : phase
   const feedback = feedbackOf(shown)
   const status = shown.kind === 'sending' ? SENDING : shown.kind === 'checking' ? CHECKING : null
   // A confirmed attempt is never editable again; an answered draft survives a rejection.
