@@ -95,11 +95,14 @@ function storedAttempt(opened: OpenedInspection, assignmentId: string, expectedA
 export function InspectionDetail({
   inspection,
   submission,
+  recovering = false,
   onConfirmed,
 }: {
   inspection: OpenedInspection
   /** Optional: without it the detail never sends. */
   submission?: InspectionSubmission
+  /** A previous detail started a send whose outcome still needs verification. */
+  recovering?: boolean
   /** Called once, when a send is really confirmed, so a caller may refresh. */
   onConfirmed?: (confirmed: OpenedInspection) => void
 }) {
@@ -161,7 +164,7 @@ export function InspectionDetail({
 
   async function send(answers: readonly InspectionAnswer[]) {
     const client = submission
-    if (!client || hasStoredAttempt || pending.current !== null) return
+    if (!client || recovering || hasStoredAttempt || pending.current !== null) return
     const assignmentId = id
     const token = ++session.current
     pending.current = token
@@ -208,12 +211,14 @@ export function InspectionDetail({
     if (!client || hasStoredAttempt || pending.current !== null) return
     const token = ++session.current
     pending.current = token
-    await readBack(client, token, { kind: 'uncertain' })
+    const fallback: Phase = phase.kind === 'editing' ? { kind: 'editing' } : { kind: 'uncertain' }
+    await readBack(client, token, fallback)
   }
 
   // Read-only reflects props. A writable detail honors a stored attempt over pending UI work.
   // Once stored, a later stale snapshot cannot reopen the writable form.
-  const shown = submission === undefined || hasStoredAttempt ? fromRead : phase
+  const writablePhase: Phase = recovering && phase.kind === 'editing' ? { kind: 'uncertain' } : phase
+  const shown = submission === undefined || hasStoredAttempt ? fromRead : writablePhase
   const feedback = feedbackOf(shown)
   const status = shown.kind === 'sending' ? SENDING : shown.kind === 'checking' ? CHECKING : null
   // A confirmed attempt is never editable again; an answered draft survives a rejection.

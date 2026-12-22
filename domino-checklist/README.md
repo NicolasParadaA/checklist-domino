@@ -2,9 +2,9 @@
 
 Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
 contraseña, restauración de sesión, cierre de sesión, vista del rol asignado y
-bandeja de asignaciones (`Administrador` / `Trabajador`). No incluye registro público,
-administración de cuentas, notificaciones, envío de inspecciones ni rutas: el resto
-del producto queda fuera de este cambio.
+bandeja de asignaciones (`Administrador` / `Trabajador`). El trabajador puede abrir
+y enviar los checklists que tiene asignados. No incluye registro público, administración
+de cuentas, notificaciones ni rutas.
 
 ## Variables gestionadas por el propietario
 
@@ -82,6 +82,19 @@ sus políticas RLS y los RPC `checklist_assignment_create` y
 - **Actualizar bandeja** vuelve a consultar y descarta respuestas atrasadas; al cambiar
   de cuenta no queda ninguna asignación de la cuenta anterior.
 
+### Enviar una inspección
+
+1. En **Mi bandeja**, elegí **Abrir**. Se muestra la versión asignada, incluso si la fila está **Vencida**.
+2. Respondé todos los puntos, agregá una observación para cada **No conforme** y elegí **Enviar inspección**.
+3. Cuando el servidor confirma el envío, el detalle queda en **Enviada** y la bandeja se actualiza sin cerrarlo. La fecha y hora se muestran cuando la lectura devuelve el momento registrado por el servidor.
+
+El servidor guarda un solo intento válido por asignación. Si el resultado es incierto,
+usá **Comprobar envío**: esa acción solo consulta y no vuelve a enviar. Esto también
+se mantiene al volver a la bandeja y reabrir la misma asignación en esa sesión de la app.
+Si el servidor rechaza las respuestas por inválidas, podés corregirlas y volver a enviarlas manualmente.
+
+### Verificación de la bandeja
+
 Después de aplicar, con autorización separada, `202612090003_checklist_assignments.sql`,
 verificá en la demo con dos cuentas ficticias `worker` y una `admin`: asigná a cada
 trabajador una versión publicada con fechas distintas (ayer, hoy, futura) y comprobá
@@ -103,7 +116,8 @@ que cada uno ve solo sus asignaciones con la versión fijada y la etiqueta `Venc
 ## Limitaciones
 
 - Las pruebas locales usan dobles deterministas y no verifican la autenticación
-  alojada ni la ejecución de las políticas RLS.
+  alojada, la ejecución de las políticas RLS ni un envío real. Para probar el flujo
+  con datos ficticios: `npm test -- src/assignments/AssignmentInbox.test.tsx`.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar.
-- No hay notificaciones, envío de inspecciones, correcciones, roles adicionales,
+- No hay notificaciones, corrección de inspecciones ya enviadas, roles adicionales,
   invitaciones ni enrutamiento.

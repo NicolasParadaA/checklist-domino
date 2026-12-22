@@ -1,14 +1,23 @@
 import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
-import { InspectionDetail } from '../inspections/InspectionDetail'
+import { InspectionDetail, type InspectionSubmission } from '../inspections/InspectionDetail'
 import type { InspectionsClient, OpenedInspection } from '../inspections/inspectionsClient'
 import { AREA_LABELS, type AssignmentsClient, type WorkerAssignment } from './assignmentsClient'
 
 /** The inbox only reads; row level security decides which rows exist for this worker. */
 export type AssignmentInboxClient = Pick<AssignmentsClient, 'listMine'>
 
-/** The signed-in worker's own feed: pending inspections and the document behind one row. */
-export type InboxInspectionsClient = Pick<InspectionsClient, 'listPending' | 'open'>
+/** The worker can still open an inspection with a read-only adapter. */
+export type InboxInspectionsClient =
+  Pick<InspectionsClient, 'listPending' | 'open'> &
+  Partial<Pick<InspectionsClient, 'submit'>>
+
+type OpenedContext = {
+  readonly data: OpenedInspection
+  readonly client: InboxInspectionsClient
+  readonly request: number
+  readonly recovering: boolean
+}
 
 type InboxRead =
   | { readonly ok: true; readonly data: readonly WorkerAssignment[] }
@@ -65,10 +74,12 @@ export function AssignmentInbox({
 }) {
   const latestRequest = useRef(0)
   const latestOpen = useRef(0)
+  // AuthApp keys this inbox by worker, so the lock survives replacing that worker's adapter.
+  const possibleSends = useRef(new Map<string, 'unreconciled' | 'refresh-started'>())
   const [assignments, setAssignments] = useState<readonly WorkerAssignment[]>([])
   const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading')
   const [selected, setSelected] = useState<string | null>(null)
-  const [opened, setOpened] = useState<OpenedInspection | null>(null)
+  const [opened, setOpened] = useState<OpenedContext | null>(null)
   const [openState, setOpenState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   function apply(request: number, result: InboxRead) {
@@ -100,6 +111,20 @@ export function AssignmentInbox({
     apply(request, await (inspections ? inspections.listPending() : client.listMine()))
   }
 
+  async function refreshConfirmedPending(source: InboxInspectionsClient, assignmentId: string) {
+    if (possibleSends.current.get(assignmentId) !== 'unreconciled') return
+    possibleSends.current.set(assignmentId, 'refresh-started')
+    const request = ++latestRequest.current
+    setLoad('loading')
+    let result: InboxRead
+    try {
+      result = await source.listPending()
+    } catch {
+      result = { ok: false }
+    }
+    apply(request, result)
+  }
+
   async function openInspection(assignmentId: string) {
     if (!inspections) return
     // One click, one read: opening a row never reloads the feed.
@@ -113,8 +138,17 @@ export function AssignmentInbox({
       setOpenState('error')
       return
     }
-    setOpened(result.data)
+    const { id, attemptId, submittedAt } = result.data
+    setOpened({
+      data: result.data,
+      client: inspections,
+      request,
+      recovering: possibleSends.current.has(id),
+    })
     setOpenState('ready')
+    if (id === assignmentId && attemptId !== null && submittedAt !== null) {
+      void refreshConfirmedPending(inspections, id)
+    }
   }
 
   function back() {
@@ -126,6 +160,29 @@ export function AssignmentInbox({
   }
 
   const today = now()
+  const activeOpened = opened?.client === inspections ? opened : null
+  const submit = activeOpened?.client.submit
+  const submission: InspectionSubmission | undefined = activeOpened && submit
+    ? {
+        async submit(input) {
+          const source = activeOpened.client
+          const { assignmentId } = input
+          if (possibleSends.current.has(assignmentId)) return { ok: false, reason: 'unconfirmed' }
+          possibleSends.current.set(assignmentId, 'unreconciled')
+          const result = await submit.call(source, input)
+          if (possibleSends.current.get(assignmentId) === 'unreconciled' && !result.ok && (
+            result.reason === 'invalid' || result.reason === 'stale' || result.reason === 'unauthorized'
+          )) {
+            possibleSends.current.delete(assignmentId)
+            setOpened((current) => current?.data.id === assignmentId && current.recovering
+              ? { ...current, recovering: false }
+              : current)
+          }
+          return result
+        },
+        readAttempt: activeOpened.client.open.bind(activeOpened.client),
+      }
+    : undefined
 
   return (
     <>
@@ -185,7 +242,18 @@ export function AssignmentInbox({
         <Stack spacing={2}>
           {openState === 'loading' ? <Typography role="status">Abriendo checklist…</Typography> : null}
           {openState === 'error' ? <Alert severity="error">{OPEN_ERROR}</Alert> : null}
-          {openState === 'ready' && opened ? <InspectionDetail inspection={opened} /> : null}
+          {openState === 'ready' && activeOpened ? (
+            <InspectionDetail
+              inspection={activeOpened.data}
+              submission={submission}
+              recovering={activeOpened.recovering}
+              onConfirmed={(confirmed) => {
+                if (activeOpened.request === latestOpen.current && confirmed.id === activeOpened.data.id) {
+                  void refreshConfirmedPending(activeOpened.client, confirmed.id)
+                }
+              }}
+            />
+          ) : null}
           <Button variant="outlined" onClick={back}>Volver a la bandeja</Button>
         </Stack>
       ) : null}

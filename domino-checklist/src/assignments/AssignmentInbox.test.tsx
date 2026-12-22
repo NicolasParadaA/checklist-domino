@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { InspectionsClient, OpenedInspection } from '../inspections/inspectionsClient'
@@ -121,14 +121,72 @@ const verified: WorkerAssignment = {
   id: 'assignment-1', title: 'Montacargas', area: 'vehicles', version: 2, dueOn: '2026-03-28',
 }
 
+const attemptId = 'd2222222-2222-4222-8222-222222222222'
+const submitted = { ok: true, data: { id: attemptId } } as const
+
 const openedDocument: OpenedInspection = {
   ...verified,
   templateVersionId: 'c1111111-1111-4111-8111-111111111111',
   items: ['Extintor', 'Señalización'],
-  attemptId: 'd2222222-2222-4222-8222-222222222222',
+  attemptId,
   // A local wall clock, serialized as the instant the backend stores.
   submittedAt: new Date(2026, 11, 12, 10, 11).toISOString(),
 }
+
+const unsentDocument: OpenedInspection = { ...openedDocument, attemptId: null, submittedAt: null }
+type Submit = NonNullable<InboxInspectionsClient['submit']>
+
+function answerButton(item: string, answer: string) {
+  return within(screen.getByRole('radiogroup', { name: item })).getByRole('radio', { name: answer })
+}
+
+async function answerConforme(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(answerButton('Extintor', 'Conforme'))
+  await user.click(answerButton('Señalización', 'Conforme'))
+}
+
+it('sends an overdue assignment once, reads back its time, and refreshes without closing the detail', async () => {
+  const listMine = vi.fn(loaded)
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>()
+    .mockResolvedValueOnce(await loaded([verified])).mockResolvedValueOnce(await loaded([rows[1]]))
+  const open = vi.fn<InspectionsClient['open']>()
+    .mockResolvedValueOnce({ ok: true, data: unsentDocument })
+    .mockResolvedValueOnce({ ok: true, data: openedDocument })
+  const submit = vi.fn<Submit>().mockResolvedValue(submitted)
+  render(<AssignmentInbox client={{ listMine }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+
+  const row = await screen.findByRole('listitem')
+  expect(row).toHaveTextContent('Vehículos · v2 · Vence el 2026-03-28')
+  expect(within(row).getByText('Vencida')).toBeInTheDocument()
+  await user.click(within(row).getByRole('button', { name: 'Abrir Montacargas' }))
+  expect(await screen.findByText('Aún no se ha enviado.')).toBeInTheDocument()
+  expect(submit).not.toHaveBeenCalled()
+  expect(listPending).toHaveBeenCalledTimes(1)
+
+  await user.click(answerButton('Señalización', 'No conforme'))
+  await user.type(screen.getByLabelText('Observación de Señalización'), 'Falta señal')
+  await user.click(answerButton('Extintor', 'Conforme'))
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ assignmentId: 'assignment-1', answers: [
+    { result: 'conforme', observation: null }, { result: 'no_conforme', observation: 'Falta señal' },
+  ] })
+  expect(await screen.findByText('12/12/2026 10:11')).toHaveAttribute('dateTime', openedDocument.submittedAt)
+  expect(screen.getByRole('alert')).toHaveTextContent('Enviada el 12/12/2026 10:11')
+  expect(open.mock.calls).toEqual([['assignment-1'], ['assignment-1']])
+  expect(listPending).toHaveBeenCalledTimes(2)
+  expect(listMine).not.toHaveBeenCalled()
+  expect(screen.getByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  expect(await screen.findByRole('button', { name: 'Abrir Bodega' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Abrir Montacargas' })).not.toBeInTheDocument()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(listPending).toHaveBeenCalledTimes(2)
+})
 
 it('reads the pending inspection RPC as its only feed and opens the exact row it was asked for', async () => {
   const listMine = vi.fn(async () => loaded())
@@ -156,6 +214,195 @@ it('reads the pending inspection RPC as its only feed and opens the exact row it
   expect(screen.getByRole('button', { name: 'Abrir Montacargas' })).toBeInTheDocument()
   expect(listPending).toHaveBeenCalledTimes(1)
   expect(open).toHaveBeenCalledTimes(1)
+})
+
+it('does not refresh or resend while the inspection outcome cannot be confirmed', async () => {
+  const listMine = vi.fn(loaded)
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>(async () => loaded([verified]))
+  const open = vi.fn<InspectionsClient['open']>().mockResolvedValue({ ok: true, data: unsentDocument })
+  const submit = vi.fn<Submit>().mockResolvedValue({ ok: false, reason: 'unconfirmed' })
+  render(<AssignmentInbox client={{ listMine }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(await screen.findByText(/no se reenviará solo/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Comprobar envío' }))
+  expect(await screen.findByText(/no se reenviará solo/)).toBeInTheDocument()
+  expect(open.mock.calls).toEqual([['assignment-1'], ['assignment-1'], ['assignment-1']])
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(listPending).toHaveBeenCalledTimes(1)
+  expect(listMine).not.toHaveBeenCalled()
+})
+
+it('reopens an uncertain send in check-only mode until the stored attempt is read', async () => {
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>()
+    .mockResolvedValueOnce(await loaded([verified])).mockResolvedValueOnce(await loaded([]))
+  const open = vi.fn<InspectionsClient['open']>().mockResolvedValue({ ok: true, data: unsentDocument })
+  const submit = vi.fn<Submit>().mockResolvedValue({ ok: false, reason: 'unconfirmed' })
+  render(<AssignmentInbox client={{ listMine: vi.fn(loaded) }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  await screen.findByRole('button', { name: 'Comprobar envío' })
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledTimes(2)
+
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  await user.click(screen.getByRole('button', { name: 'Abrir Montacargas' }))
+  expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(/no se reenviará solo/)
+  const send = screen.getByRole('button', { name: 'Enviar inspección' })
+  expect(send).toBeDisabled()
+  send.click()
+  expect(open).toHaveBeenCalledTimes(3)
+  expect(submit).toHaveBeenCalledTimes(1)
+
+  await user.click(screen.getByRole('button', { name: 'Comprobar envío' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(/no se reenviará solo/)
+  expect(listPending).toHaveBeenCalledTimes(1)
+  expect(open).toHaveBeenCalledTimes(4)
+
+  open.mockResolvedValueOnce({ ok: true, data: openedDocument })
+  await user.click(screen.getByRole('button', { name: 'Comprobar envío' }))
+  expect(await screen.findByText('12/12/2026 10:11')).toHaveAttribute('dateTime', openedDocument.submittedAt)
+  expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Comprobar envío' })).not.toBeInTheDocument()
+  expect(open.mock.calls).toEqual(Array.from({ length: 5 }, () => ['assignment-1']))
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(listPending).toHaveBeenCalledTimes(2)
+})
+
+it('blocks a reopened detail while its previous send is in flight, but releases a definite rejection', async () => {
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>(async () => loaded([verified]))
+  const open = vi.fn<InspectionsClient['open']>().mockResolvedValue({ ok: true, data: unsentDocument })
+  let finish!: (result: Awaited<ReturnType<Submit>>) => void
+  const submit = vi.fn<Submit>().mockResolvedValue({ ok: false, reason: 'invalid' })
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  render(<AssignmentInbox client={{ listMine: vi.fn(loaded) }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Enviando inspección…')
+
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  await user.click(screen.getByRole('button', { name: 'Abrir Montacargas' }))
+  expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Comprobar envío' })).toBeInTheDocument()
+  expect(submit).toHaveBeenCalledTimes(1)
+
+  await act(async () => { finish({ ok: false, reason: 'invalid' }) })
+  expect(await screen.findByText('Aún no se ha enviado.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Comprobar envío' })).not.toBeInTheDocument()
+  expect(submit).toHaveBeenCalledTimes(1)
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(await screen.findByText(/El servidor rechazó el envío/)).toBeInTheDocument()
+  expect(submit).toHaveBeenCalledTimes(2)
+  expect(open.mock.calls).toEqual([['assignment-1'], ['assignment-1']])
+  expect(listPending).toHaveBeenCalledTimes(1)
+})
+
+it('refreshes once when reopening finds the stored attempt before the original submit resolves', async () => {
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>()
+    .mockResolvedValueOnce(await loaded([verified])).mockResolvedValueOnce(await loaded([]))
+  const open = vi.fn<InspectionsClient['open']>()
+    .mockResolvedValueOnce({ ok: true, data: unsentDocument })
+    .mockResolvedValueOnce({ ok: true, data: openedDocument })
+  let finish!: (result: Awaited<ReturnType<Submit>>) => void
+  const submit = vi.fn<Submit>(() => new Promise((resolve) => { finish = resolve }))
+  render(<AssignmentInbox client={{ listMine: vi.fn(loaded) }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Enviando inspección…')
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+
+  expect(await screen.findByText('12/12/2026 10:11')).toHaveAttribute('dateTime', openedDocument.submittedAt)
+  expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Comprobar envío' })).not.toBeInTheDocument()
+  expect(listPending).toHaveBeenCalledTimes(2)
+  await act(async () => { finish(submitted) })
+  expect(open.mock.calls).toEqual([['assignment-1'], ['assignment-1']])
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(listPending).toHaveBeenCalledTimes(2)
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  expect(await screen.findByText('No tienes asignaciones pendientes.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Abrir Montacargas' })).not.toBeInTheDocument()
+})
+
+it('keeps the same worker in check-only mode when the adapter changes during a send', async () => {
+  const client = { listMine: vi.fn(loaded) }
+  let finish!: (result: Awaited<ReturnType<Submit>>) => void
+  const prior = {
+    listPending: vi.fn<InboxInspectionsClient['listPending']>(async () => loaded([verified])),
+    open: vi.fn<InspectionsClient['open']>().mockResolvedValue({ ok: true, data: unsentDocument }),
+    submit: vi.fn<Submit>(() => new Promise((resolve) => { finish = resolve })),
+  }
+  const next = {
+    listPending: vi.fn<InboxInspectionsClient['listPending']>()
+      .mockResolvedValueOnce(await loaded([verified])).mockResolvedValueOnce(await loaded([])),
+    open: vi.fn<InspectionsClient['open']>()
+      .mockResolvedValueOnce({ ok: true, data: unsentDocument })
+      .mockResolvedValueOnce({ ok: true, data: openedDocument }),
+    submit: vi.fn<Submit>(),
+  }
+  const { rerender } = render(<AssignmentInbox client={client} inspections={prior} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Enviando inspección…')
+  rerender(<AssignmentInbox client={client} inspections={next} now={() => today} />)
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Comprobar envío' })).toBeInTheDocument()
+
+  await act(async () => { finish(submitted) })
+  expect(prior.open).toHaveBeenCalledExactlyOnceWith('assignment-1')
+  expect(prior.listPending).toHaveBeenCalledTimes(1)
+  expect(next.listPending).toHaveBeenCalledTimes(1)
+  await user.click(screen.getByRole('button', { name: 'Comprobar envío' }))
+  expect(await screen.findByText('12/12/2026 10:11')).toHaveAttribute('dateTime', openedDocument.submittedAt)
+  expect(next.open.mock.calls).toEqual([['assignment-1'], ['assignment-1']])
+  expect(prior.submit).toHaveBeenCalledTimes(1)
+  expect(next.submit).not.toHaveBeenCalled()
+  expect(next.listPending).toHaveBeenCalledTimes(2)
+  expect(client.listMine).not.toHaveBeenCalled()
+})
+
+it('keeps the confirmed detail when refreshing the pending feed rejects', async () => {
+  const listMine = vi.fn(loaded)
+  const listPending = vi.fn<InboxInspectionsClient['listPending']>()
+    .mockResolvedValueOnce(await loaded([verified])).mockRejectedValueOnce(new Error('private feed error'))
+  const open = vi.fn<InspectionsClient['open']>()
+    .mockResolvedValueOnce({ ok: true, data: unsentDocument })
+    .mockResolvedValueOnce({ ok: true, data: openedDocument })
+  const submit = vi.fn<Submit>().mockResolvedValue(submitted)
+  render(<AssignmentInbox client={{ listMine }} inspections={{ listPending, open, submit }} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+  expect(await screen.findByText('12/12/2026 10:11')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+  expect(listPending).toHaveBeenCalledTimes(2)
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  expect(await screen.findByText('No pudimos cargar tus asignaciones. Inténtalo de nuevo.')).toBeInTheDocument()
+  expect(screen.queryByText('private feed error')).not.toBeInTheDocument()
+  expect(submit).toHaveBeenCalledTimes(1)
+  expect(listMine).not.toHaveBeenCalled()
 })
 
 it('keeps the assignment read and no Abrir action when no inspection adapter is mounted', async () => {
@@ -195,6 +442,42 @@ it('reports a failed open and keeps the inbox reachable', async () => {
   await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
   expect(screen.getByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('does not refresh an abandoned detail after a replacement client takes over', async () => {
+  const client = { listMine: vi.fn(loaded) }
+  let finish!: (result: Awaited<ReturnType<Submit>>) => void
+  const prior = {
+    listPending: vi.fn<InboxInspectionsClient['listPending']>(async () => loaded([verified])),
+    open: vi.fn<InspectionsClient['open']>().mockResolvedValue({ ok: true, data: unsentDocument }),
+    submit: vi.fn<Submit>(() => new Promise((resolve) => { finish = resolve })),
+  }
+  const next = {
+    listPending: vi.fn<InboxInspectionsClient['listPending']>(async () => loaded([rows[1]])),
+    open: vi.fn<InspectionsClient['open']>(), submit: vi.fn<Submit>(),
+  }
+  const { rerender } = render(<AssignmentInbox client={client} inspections={prior} now={() => today} />)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+  await answerConforme(user)
+  await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+  expect(screen.getByRole('status')).toHaveTextContent('Enviando inspección…')
+  expect(prior.submit).toHaveBeenCalledTimes(1)
+
+  rerender(<AssignmentInbox client={client} inspections={next} now={() => today} />)
+  expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+  await act(async () => { finish(submitted) })
+  expect(screen.queryByText('Enviada.')).not.toBeInTheDocument()
+  expect(prior.open).toHaveBeenCalledExactlyOnceWith('assignment-1')
+  expect(prior.listPending).toHaveBeenCalledTimes(1)
+  expect(next.listPending).toHaveBeenCalledTimes(1)
+  expect(next.open).not.toHaveBeenCalled()
+  expect(next.submit).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+  expect(await screen.findByRole('button', { name: 'Abrir Bodega' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Abrir Montacargas' })).not.toBeInTheDocument()
+  expect(client.listMine).not.toHaveBeenCalled()
 })
 
 it('ignores an open that arrives after the worker went back', async () => {
