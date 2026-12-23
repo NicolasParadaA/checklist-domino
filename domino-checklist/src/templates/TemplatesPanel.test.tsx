@@ -2,7 +2,55 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { TemplatesPanel } from './TemplatesPanel'
-import type { TemplatesClient } from './templatesClient'
+import type { TemplateVersion, TemplatesClient } from './templatesClient'
+
+it('filters returned checklist versions locally and opens the matching draft', async () => {
+  const draft: TemplateVersion = {
+    id: 'v2', templateId: 'lifts', version: 2, title: 'Montacargas diario', area: 'vehicles',
+    items: ['Baliza', 'Freno'], publishedAt: null,
+  }
+  const published: TemplateVersion = {
+    ...draft, id: 'v1', templateId: 'other-lifts', version: 1, title: 'Montacargas semanal',
+    items: ['Batería'], publishedAt: '2026-12-09T10:00:00Z',
+  }
+  const other: TemplateVersion = {
+    ...draft, id: 'v3', templateId: 'kitchen', title: 'Cocina', area: 'premises',
+  }
+  const client = {
+    list: vi.fn<TemplatesClient['list']>().mockResolvedValue({ ok: true, data: [draft, published, other] }),
+    saveDraft: vi.fn<TemplatesClient['saveDraft']>(),
+    publish: vi.fn<TemplatesClient['publish']>(),
+  }
+  const user = userEvent.setup()
+  render(<TemplatesPanel client={client} />)
+  const matching = await screen.findByRole('button', { name: /Montacargas diario.*Vehículos.*v2.*Borrador/ })
+  expect(screen.getByRole('button', { name: /Montacargas semanal.*Publicada/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Cocina/ })).toBeInTheDocument()
+
+  const search = screen.getByRole('searchbox', { name: 'Buscar checklist' })
+  const status = screen.getByRole('combobox', { name: 'Estado de publicación' })
+  await user.type(search, 'MONTACARGAS')
+  expect(screen.getByRole('button', { name: /Montacargas semanal/ })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Cocina/ })).not.toBeInTheDocument()
+  await user.selectOptions(status, 'draft')
+  expect(matching).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /Montacargas semanal/ })).not.toBeInTheDocument()
+  await user.click(matching)
+  expect(screen.getByLabelText('Título')).toHaveValue('Montacargas diario')
+  expect(screen.getByLabelText('Ítem 1')).toHaveValue('Baliza')
+  expect(screen.getByLabelText('Ítem 2')).toHaveValue('Freno')
+
+  await user.clear(search)
+  await user.type(search, 'extintores')
+  expect(screen.getByRole('status')).toHaveTextContent('No hay checklists que coincidan con los filtros.')
+  await user.clear(search)
+  await user.selectOptions(status, 'all')
+  expect(screen.getByRole('button', { name: /Montacargas semanal/ })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /Cocina/ })).toBeInTheDocument()
+  expect(client.list).toHaveBeenCalledTimes(1)
+  expect(client.saveDraft).not.toHaveBeenCalled()
+  expect(client.publish).not.toHaveBeenCalled()
+})
 
 it('edits and publishes the ordered vehicle checklist, then saves changes as a new draft', async () => {
   const draft = {

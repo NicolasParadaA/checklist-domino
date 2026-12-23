@@ -9,6 +9,7 @@ const AREAS: Record<TemplateArea, string> = {
 type Item = { id: number; text: string }
 type Form = { base: TemplateVersion | null; title: string; area: TemplateArea; items: Item[] }
 type Notice = { severity: 'error' | 'success'; text: string }
+type LibraryStatus = 'all' | 'draft' | 'published'
 
 export function TemplatesPanel({ client }: { client: TemplatesClient }) {
   const nextId = useRef(0)
@@ -18,6 +19,8 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
   const [writing, setWriting] = useState(false)
   const [requiresRefresh, setRequiresRefresh] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<LibraryStatus>('all')
 
   useEffect(() => {
     let active = true
@@ -31,6 +34,11 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
     return () => { active = false }
   }, [client])
 
+  const query = search.trim().toLocaleLowerCase('es')
+  const matchingVersions = versions.filter((version) => {
+    const versionStatus = version.publishedAt ? 'published' : 'draft'
+    return (status === 'all' || status === versionStatus) && version.title.toLocaleLowerCase('es').includes(query)
+  })
   const busy = writing || load === 'loading'
   const editable = !busy && !requiresRefresh && load === 'ready'
   const title = form?.title.trim() ?? ''
@@ -120,12 +128,44 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
         <Button onClick={() => void refresh()} disabled={busy}>Actualizar lista</Button>
       </Stack>
       {load === 'ready' && versions.length === 0 && <Typography>No hay plantillas todavía.</Typography>}
-      {versions.map((version) => (
-        <Button key={version.id} variant="outlined" disabled={!editable} onClick={() => open(version)}
-          aria-pressed={base?.id === version.id} sx={{ justifyContent: 'flex-start', textAlign: 'left' }}>
-          {version.title} · {AREAS[version.area]} · v{version.version} · {version.publishedAt ? 'Publicada' : 'Borrador'}
-        </Button>
-      ))}
+      {versions.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            Buscar checklist
+            <input type="search" className="p-inputtext p-component min-h-11 w-full min-w-0"
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            Estado de publicación
+            <select className="p-inputtext p-component min-h-11 w-full min-w-0"
+              value={status} onChange={(event) => setStatus(event.target.value as LibraryStatus)}>
+              <option value="all">Todos los estados</option>
+              <option value="draft">Borradores</option>
+              <option value="published">Publicadas</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {load === 'ready' && versions.length > 0 && matchingVersions.length === 0 && (
+        <p role="status" className="text-sm text-slate-600">No hay checklists que coincidan con los filtros.</p>
+      )}
+      {matchingVersions.length > 0 && (
+        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
+          {matchingVersions.map((version) => (
+            <li key={version.id} className="min-w-0">
+              <button type="button" disabled={!editable} onClick={() => open(version)} aria-pressed={base?.id === version.id}
+                aria-label={`${version.title} · ${AREAS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
+                className="flex h-full w-full flex-col gap-2 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-left text-slate-900 hover:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-pressed:border-blue-600 disabled:opacity-60">
+                <span className="max-w-full text-base font-semibold wrap-anywhere">{version.title}</span>
+                <span className="text-sm text-slate-600">{AREAS[version.area]} · v{version.version}</span>
+                <span className={`rounded-full px-2 py-1 text-xs font-semibold ${version.publishedAt ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
+                  {version.publishedAt ? 'Publicada' : 'Borrador'}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
       {form && (
         <Box component="form" onSubmit={submit}>
