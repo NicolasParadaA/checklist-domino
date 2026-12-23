@@ -22,6 +22,13 @@ function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClie
   return { fake, createAuthClient }
 }
 
+function expectSectionLink(name: string, href: string, target: HTMLElement) {
+  const link = screen.getByRole('link', { name })
+  expect(link).toHaveAttribute('href', href)
+  const fragment = new URL((link as HTMLAnchorElement).href).hash.slice(1)
+  expect(document.getElementById(fragment)).toBe(target)
+}
+
 async function submitCredentials(email: string, password: string) {
   const user = userEvent.setup()
   await user.type(await screen.findByLabelText('Correo'), email)
@@ -70,8 +77,9 @@ describe('AuthApp sign-in and role view', () => {
 
     act(() => fake.emitSession({ id: 'user-a' }))
     const history = await screen.findByRole('heading', heading)
-    expect(screen.getByRole('link', { name: heading.name })).toHaveAttribute('href', '#inspecciones')
-    expect(screen.getByRole('region', { name: 'Historial administrativo' })).toContainElement(history)
+    const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
+    expect(historyRegion).toContainElement(history)
+    expectSectionLink(heading.name, '#inspecciones', historyRegion)
     expect(list).toHaveBeenCalledExactlyOnceWith({})
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
@@ -239,10 +247,13 @@ describe('AuthApp session lifecycle', () => {
 
     const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
     const assignmentsHeading = screen.getByRole('heading', { name: 'Asignar checklist' })
-    expect(screen.getByRole('region', { name: 'Biblioteca de checklists' })).toContainElement(templatesHeading)
-    expect(screen.getByRole('region', { name: 'Asignaciones de checklists' })).toContainElement(assignmentsHeading)
-    expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('href', '#checklists')
-    expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('href', '#asignaciones')
+    const templatesRegion = screen.getByRole('region', { name: 'Biblioteca de checklists' })
+    const assignmentsRegion = screen.getByRole('region', { name: 'Asignaciones de checklists' })
+    expect(templatesRegion).toContainElement(templatesHeading)
+    expect(assignmentsRegion).toContainElement(assignmentsHeading)
+    expectSectionLink('Inicio', '#inicio', screen.getByRole('main'))
+    expectSectionLink('Checklists', '#checklists', templatesRegion)
+    expectSectionLink('Asignaciones', '#asignaciones', assignmentsRegion)
     expect(screen.queryByRole('link', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
     expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
     expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
@@ -263,8 +274,9 @@ describe('AuthApp session lifecycle', () => {
 
     await submitCredentials('worker@example.test', 'secret')
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
-    expect(screen.getByRole('region', { name: 'Bandeja del trabajador' })).toContainElement(inboxHeading)
-    expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('href', '#bandeja')
+    const inboxRegion = screen.getByRole('region', { name: 'Bandeja del trabajador' })
+    expect(inboxRegion).toContainElement(inboxHeading)
+    expectSectionLink('Mi bandeja', '#bandeja', inboxRegion)
     expect(screen.queryByRole('link', { name: 'Asignaciones' })).not.toBeInTheDocument()
     expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
