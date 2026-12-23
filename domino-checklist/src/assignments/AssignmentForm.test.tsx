@@ -73,19 +73,25 @@ it('assigns the chosen published version to the chosen worker with its calendar 
   expect(dueOn).toHaveValue('')
 })
 
-it('keeps both empty select labels shrunk above their placeholder options', async () => {
+it('renders labeled, full-width native selects in a responsive PREVEO form', async () => {
   render(<AssignmentForm client={fakeClient()} />)
 
-  const { version, worker } = await readyFields()
+  const { version, worker, dueOn } = await readyFields()
+  const form = screen.getByRole('form', { name: 'Asignar checklist' })
 
-  expect(version).toHaveValue('')
-  expect(worker).toHaveValue('')
+  expect(version.tagName).toBe('SELECT')
+  expect(worker.tagName).toBe('SELECT')
   expect(version).toHaveAccessibleName(/Versión publicada/)
   expect(worker).toHaveAccessibleName(/Trabajador/)
-
-  // Both empty selects must float their label off the visible placeholder instead of overlapping it.
-  expect(screen.getByText(/Versión publicada/, { selector: 'label' })).toHaveClass('MuiInputLabel-shrink')
-  expect(screen.getByText(/Trabajador/, { selector: 'label' })).toHaveClass('MuiInputLabel-shrink')
+  expect(version).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+  expect(worker).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+  expect(form).toHaveClass('grid', 'gap-4')
+  expect(version).toHaveValue('')
+  expect(worker).toHaveValue('')
+  expect(version).toHaveDisplayValue('Selecciona una versión publicada')
+  expect(worker).toHaveDisplayValue('Selecciona un trabajador')
+  expect(dueOn).toHaveAccessibleName('Fecha de vencimiento')
+  expect(dueOn).toHaveAccessibleDescription('Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.')
 })
 
 it('blocks a retry after an unconfirmed create and points to the worker inbox', async () => {

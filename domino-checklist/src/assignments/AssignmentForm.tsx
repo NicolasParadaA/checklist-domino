@@ -1,4 +1,6 @@
-import { Alert, Box, Button, Stack, TextField, Typography } from '@mui/material'
+import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AssignmentWorker, AssignmentsClient, PublishedAssignmentVersion } from './assignmentsClient'
 import { AREA_LABELS } from './assignmentsClient'
@@ -108,50 +110,55 @@ export function AssignmentForm({ client }: { client: AssignmentsClient }) {
   }
 
   return (
-    <Stack component="section" aria-labelledby="assignments-heading" spacing={2}>
-      <Typography id="assignments-heading" component="h2" variant="h5">Asignar checklist</Typography>
-      {load === 'loading' && <Typography role="status">Cargando versiones publicadas…</Typography>}
-      {load === 'error' && <Alert severity="error">No pudimos cargar las versiones publicadas y los trabajadores.</Alert>}
-      <Box component="form" onSubmit={submit} noValidate>
-        <Stack spacing={2}>
-          <TextField select required label="Versión publicada" value={versionId} disabled={busy}
-            onChange={(event) => change(setVersionId, event.target.value)}
-            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            <option value="">Selecciona una versión publicada</option>
-            {versions.map((version) => (
-              <option key={version.id} value={version.id}>{versionLabel(version)}</option>
-            ))}
-          </TextField>
-          <TextField select required label="Trabajador" value={workerId} disabled={busy}
-            onChange={(event) => change(setWorkerId, event.target.value)}
-            slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}>
-            <option value="">Selecciona un trabajador</option>
-            {workers.map((worker) => (
-              <option key={worker.id} value={worker.id}>{workerLabel(worker)}</option>
-            ))}
-          </TextField>
-          <TextField required type="date" label="Fecha de vencimiento" value={dueOn} disabled={busy}
-            onChange={(event) => change(setDueOn, event.target.value)}
-            slotProps={{ inputLabel: { shrink: true } }}
-            helperText="Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria." />
-          {load === 'ready' && versions.length === 0 && (
-            <Typography>No hay versiones publicadas todavía.</Typography>
-          )}
-          {load === 'ready' && workers.length === 0 && (
-            <Typography>No hay trabajadores disponibles.</Typography>
-          )}
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <Button type="submit" variant="contained" disabled={!canSubmit}>
-              {submitting ? 'Asignando…' : 'Asignar checklist'}
-            </Button>
-            <Button variant="outlined" onClick={() => void refresh()} disabled={busy}>Actualizar opciones</Button>
-          </Stack>
-          <Typography variant="body2" color="text.secondary">
-            Solo se asignan versiones publicadas. Una publicación nueva aparece al usar Actualizar opciones.
-          </Typography>
-        </Stack>
-      </Box>
-      {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
-    </Stack>
+    <section className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-slate-900 sm:p-6"
+      aria-labelledby="assignments-heading">
+      <h2 id="assignments-heading" className="m-0 text-xl font-semibold">Asignar checklist</h2>
+      {load === 'loading' && <p role="status" className="m-0">Cargando versiones publicadas…</p>}
+      {load === 'error' && <Message severity="error" text="No pudimos cargar las versiones publicadas y los trabajadores." />}
+      <form className="grid gap-4" aria-labelledby="assignments-heading" onSubmit={submit} noValidate>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            <span>Versión publicada <span aria-hidden="true">*</span></span>
+            <select className="p-inputtext p-component min-h-11 w-full min-w-0" required value={versionId} disabled={busy}
+              onChange={(event) => change(setVersionId, event.target.value)}>
+              <option value="">Selecciona una versión publicada</option>
+              {versions.map((version) => (
+                <option key={version.id} value={version.id}>{versionLabel(version)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+            <span>Trabajador <span aria-hidden="true">*</span></span>
+            <select className="p-inputtext p-component min-h-11 w-full min-w-0" required value={workerId} disabled={busy}
+              onChange={(event) => change(setWorkerId, event.target.value)}>
+              <option value="">Selecciona un trabajador</option>
+              {workers.map((worker) => (
+                <option key={worker.id} value={worker.id}>{workerLabel(worker)}</option>
+              ))}
+            </select>
+          </label>
+          <div className="grid min-w-0 gap-1">
+            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+              <span>Fecha de vencimiento <span aria-hidden="true">*</span></span>
+              <InputText className="min-h-11 w-full min-w-0" required type="date" value={dueOn} disabled={busy}
+                aria-describedby="assignment-date-help" onChange={(event) => change(setDueOn, event.target.value)} />
+            </label>
+            <p id="assignment-date-help" className="m-0 text-xs text-slate-600">
+              Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.
+            </p>
+          </div>
+          {load === 'ready' && versions.length === 0 && <p className="m-0">No hay versiones publicadas todavía.</p>}
+          {load === 'ready' && workers.length === 0 && <p className="m-0">No hay trabajadores disponibles.</p>}
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button type="submit" label={submitting ? 'Asignando…' : 'Asignar checklist'} disabled={!canSubmit} />
+          <Button type="button" label="Actualizar opciones" outlined onClick={() => void refresh()} disabled={busy} />
+        </div>
+        <p className="m-0 text-sm text-slate-600">
+          Solo se asignan versiones publicadas. Una publicación nueva aparece al usar Actualizar opciones.
+        </p>
+      </form>
+      {notice && <Message severity={notice.severity} text={notice.text} />}
+    </section>
   )
 }
