@@ -55,6 +55,35 @@ describe('administrator inspection history', () => {
     expect(list).toHaveBeenCalledExactlyOnceWith({})
   })
 
+  it('summarizes only the loaded attempts and their evaluated responses without another read', async () => {
+    const other = { ...attempt(2, retiredWorker), items: ['Batería'], answers: [{ result: 'no_conforme', observation: 'Revisar' }] } as const
+    const list = vi.fn<InspectionHistoryClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [attempt(1), other] })
+      .mockResolvedValueOnce({ ok: true, data: [other] })
+      .mockResolvedValueOnce(empty)
+    const user = userEvent.setup()
+    render(<InspectionHistoryPanel client={{ list }} />)
+    const summary = await screen.findByRole('region', { name: 'Resumen del historial' })
+    const value = (label: string) => within(summary).getByText(label, { selector: 'dt' }).nextElementSibling
+    expect(value('Intentos')).toHaveTextContent(/^2$/)
+    expect(value('Respuestas conformes')).toHaveTextContent(/^1$/)
+    expect(value('Respuestas no conformes')).toHaveTextContent(/^2$/)
+    expect(value('Conformidad de respuestas')).toHaveTextContent(/^33,3\s*%$/)
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+
+    change('Trabajador', retiredWorker)
+    await user.click(apply())
+    const filteredSummary = await screen.findByRole('region', { name: 'Resumen del historial' })
+    expect(within(filteredSummary).getByText('Intentos').nextElementSibling).toHaveTextContent(/^1$/)
+    expect(within(filteredSummary).getByText('Conformidad de respuestas').nextElementSibling).toHaveTextContent(/^0\s*%$/)
+    expect(list).toHaveBeenNthCalledWith(2, { workerId: retiredWorker })
+
+    await user.click(reset())
+    expect(await screen.findByText('Sin respuestas evaluadas')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(3)
+    expect(list).toHaveBeenLastCalledWith({})
+  })
+
   it('applies explicit filters, retains historical workers, and resets to an unfiltered read', async () => {
     const unfiltered = { ok: true, data: [attempt(1), attempt(2, retiredWorker)] } as const
     const list = vi.fn<InspectionHistoryClient['list']>()
@@ -62,6 +91,17 @@ describe('administrator inspection history', () => {
     const user = userEvent.setup()
     render(<InspectionHistoryPanel client={{ list }} />)
     expect(await screen.findAllByRole('article')).toHaveLength(2)
+    const checkDefaultLabels = () => {
+      expect(screen.getByLabelText('Área')).toHaveDisplayValue('Todas las áreas')
+      expect(screen.getByLabelText('Trabajador')).toHaveDisplayValue('Todos los trabajadores')
+      for (const label of ['Área', 'Trabajador']) {
+        const select = screen.getByRole('combobox', { name: label })
+        const caption = screen.getByText(label, { selector: 'label' })
+        expect(caption).toHaveAttribute('for', select.id)
+        expect(caption.nextElementSibling).toBe(select)
+      }
+    }
+    checkDefaultLabels()
     change('Área', 'vehicles')
     change('Trabajador', retiredWorker)
     setDates('2026-01-10', '')
@@ -75,6 +115,7 @@ describe('administrator inspection history', () => {
     await user.click(reset())
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     expect(screen.getByLabelText('Trabajador')).toHaveValue('')
+    checkDefaultLabels()
     expect(list).toHaveBeenNthCalledWith(3, {})
   })
 
@@ -122,6 +163,7 @@ describe('administrator inspection history', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No tienes permiso para consultar este historial.')
     expect(list).toHaveBeenNthCalledWith(2, { workerId: worker })
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: worker })).not.toBeInTheDocument()
     expect(screen.queryByText('private denial')).not.toBeInTheDocument()
     await user.click(reset())
