@@ -1,13 +1,7 @@
-import {
-  Alert,
-  Box,
-  Button,
-  CircularProgress,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { AssignmentForm } from '../assignments/AssignmentForm'
 import { AssignmentInbox } from '../assignments/AssignmentInbox'
 import { InspectionHistoryPanel } from '../inspections/InspectionHistoryPanel'
@@ -62,7 +56,7 @@ function PreveoSidebar({ role, sections }: ShellNavigation) {
   return (
     <aside className="bg-slate-950 p-4 text-white lg:w-64 lg:shrink-0">
       <button type="button" aria-expanded={open} aria-controls="preveo-navigation"
-        className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-600 px-3 font-semibold focus-visible:outline-2 lg:hidden"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-solid border-slate-600 px-3 font-semibold focus-visible:outline-2 lg:hidden"
         onClick={() => setOpen((previous) => !previous)}>
         <span aria-hidden="true" className="pi pi-bars" /> Menú PREVEO
       </button>
@@ -78,10 +72,13 @@ function AppShell({ children, navigation }: { children: ReactNode; navigation?: 
     <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
       {navigation ? <PreveoSidebar key={navigation.userId} {...navigation} /> : null}
       <main id="inicio" tabIndex={-1} className={`mx-auto w-full min-w-0 px-4 py-8 sm:px-8 ${navigation ? 'max-w-5xl' : 'max-w-md'}`}>
-        <Stack spacing={3}>
-          <h1 className="m-0 text-3xl font-bold tracking-tight">{navigation ? 'Hola, equipo' : 'PREVEO'}</h1>
+        <div className="flex flex-col gap-6">
+          <h1 className="m-0 flex items-center gap-2 text-3xl font-bold tracking-tight">
+            {!navigation && <span aria-hidden="true" className="pi pi-shield text-blue-700" />}
+            {navigation ? 'Hola, equipo' : 'PREVEO'}
+          </h1>
           {children}
-        </Stack>
+        </div>
       </main>
     </div>
   )
@@ -90,22 +87,19 @@ function AppShell({ children, navigation }: { children: ReactNode; navigation?: 
 function ConfigProblemScreen({ problem }: { problem: SupabaseConfigProblem }) {
   return (
     <AppShell>
-      <Alert severity="error">
-        {`No se puede iniciar sesión: ${CONFIG_PROBLEM_MESSAGES[problem]}`}
-      </Alert>
-      <Typography variant="body2" color="text.secondary">
+      <Message severity="error" text={`No se puede iniciar sesión: ${CONFIG_PROBLEM_MESSAGES[problem]}`} />
+      <p className="m-0 text-sm text-slate-600">
         El propietario debe definir las variables de entorno del cliente y recargar la página.
-      </Typography>
+      </p>
     </AppShell>
   )
 }
 
-function SessionLoading() {
+function SessionStatus({ children }: { children: ReactNode }) {
   return (
-    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }} role="status">
-      <CircularProgress size={20} />
-      <Typography>Restaurando sesión…</Typography>
-    </Stack>
+    <p className="m-0 flex items-center gap-2 text-sm font-medium text-slate-700" role="status">
+      <span aria-hidden="true" className="pi pi-clock text-blue-700" /> {children}
+    </p>
   )
 }
 
@@ -114,6 +108,7 @@ function SignInForm({
 }: {
   signIn: (email: string, password: string) => Promise<SignInResult>
 }) {
+  const formId = useId()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -131,36 +126,25 @@ function SignInForm({
   }
 
   return (
-    <Box component="form" onSubmit={handleSubmit} noValidate>
-      <Stack spacing={2}>
-        <Typography variant="h5" component="h2">
-          Iniciar sesión
-        </Typography>
-        <TextField
-          label="Correo"
-          type="email"
-          autoComplete="username"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          fullWidth
-        />
-        <TextField
-          label="Contraseña"
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          fullWidth
-        />
-        {error ? <Alert severity="error">{error}</Alert> : null}
-        <Button type="submit" variant="contained" disabled={submitting}>
-          {submitting ? 'Ingresando…' : 'Ingresar'}
-        </Button>
-        <Typography variant="body2" color="text.secondary">
-          No hay registro público. Las cuentas de la demo las crea el propietario del proyecto.
-        </Typography>
-      </Stack>
-    </Box>
+    <form aria-labelledby={`${formId}-heading`} onSubmit={handleSubmit} noValidate
+      className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+      <h2 id={`${formId}-heading`} className="m-0 text-xl font-semibold">Iniciar sesión</h2>
+      <div className="grid min-w-0 gap-1">
+        <label htmlFor={`${formId}-email`} className="text-sm font-medium">Correo</label>
+        <InputText id={`${formId}-email`} type="email" autoComplete="username" value={email}
+          onChange={(event) => setEmail(event.target.value)} className="min-h-11 w-full min-w-0" />
+      </div>
+      <div className="grid min-w-0 gap-1">
+        <label htmlFor={`${formId}-password`} className="text-sm font-medium">Contraseña</label>
+        <InputText id={`${formId}-password`} type="password" autoComplete="current-password" value={password}
+          onChange={(event) => setPassword(event.target.value)} className="min-h-11 w-full min-w-0" />
+      </div>
+      {error ? <Message severity="error" text={error} /> : null}
+      <Button type="submit" label={submitting ? 'Ingresando…' : 'Ingresar'} disabled={submitting} />
+      <p className="m-0 text-sm text-slate-600">
+        No hay registro público. Las cuentas de la demo las crea el propietario del proyecto.
+      </p>
+    </form>
   )
 }
 
@@ -187,27 +171,16 @@ function SessionPanel({
   }
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h5" component="h2">
-        Sesión iniciada
-      </Typography>
-      {state.status === 'resolving-role' ? (
-        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }} role="status">
-          <CircularProgress size={20} />
-          <Typography>Verificando rol…</Typography>
-        </Stack>
-      ) : null}
+    <section aria-labelledby="session-heading" className="grid gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+      <h2 id="session-heading" className="m-0 text-lg font-semibold">Sesión iniciada</h2>
+      {state.status === 'resolving-role' ? <SessionStatus>Verificando rol…</SessionStatus> : null}
       {state.status === 'authenticated' ? (
-        <Typography>Rol asignado: {APP_ROLE_LABELS[state.role]}</Typography>
+        <p className="m-0 text-sm text-slate-700">Rol asignado: {APP_ROLE_LABELS[state.role]}</p>
       ) : null}
-      {state.status === 'profile-denied' ? (
-        <Alert severity="error">{DENIAL_MESSAGES[state.reason]}</Alert>
-      ) : null}
-      {signOutError ? <Alert severity="error">{signOutError}</Alert> : null}
-      <Button variant="outlined" onClick={handleSignOut} disabled={signingOut}>
-        Cerrar sesión
-      </Button>
-    </Stack>
+      {state.status === 'profile-denied' ? <Message severity="error" text={DENIAL_MESSAGES[state.reason]} /> : null}
+      {signOutError ? <Message severity="error" text={signOutError} /> : null}
+      <Button type="button" label="Cerrar sesión" outlined onClick={handleSignOut} disabled={signingOut} className="sm:justify-self-start" />
+    </section>
   )
 }
 
@@ -232,7 +205,7 @@ function ConfiguredAuthApp({
 
   return (
     <AppShell navigation={navigation}>
-      {state.status === 'initializing' ? <SessionLoading /> : null}
+      {state.status === 'initializing' ? <SessionStatus>Restaurando sesión…</SessionStatus> : null}
       {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
       {state.status !== 'initializing' && state.status !== 'signed-out' ? (
         <SessionPanel state={state} signOut={signOut} />

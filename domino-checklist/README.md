@@ -1,10 +1,16 @@
-# Checklist Dominó — cliente Vite
+# PREVEO conectado — Checklist Dominó
 
-Frontend mínimo del proyecto **exclusivo para la demo**: inicio de sesión por correo y
-contraseña, restauración de sesión, cierre de sesión, vista del rol asignado y
-bandeja de asignaciones (`Administrador` / `Trabajador`). El trabajador puede abrir
-y enviar los checklists que tiene asignados. No incluye registro público, administración
-de cuentas, notificaciones ni rutas.
+La aplicación de la demo usa una sola interfaz, **PREVEO**, en `/`. Los datos operativos
+provienen del proyecto Supabase configurado; la interfaz no mezcla datos de ejemplo con
+plantillas, asignaciones ni inspecciones guardadas.
+
+| Rol | Qué puede hacer |
+| --- | --- |
+| Administrador | Buscar plantillas, editar y publicar versiones, asignar checklists y consultar el historial y su resumen. |
+| Trabajador | Abrir su bandeja, completar un checklist asignado y comprobar el estado de un envío. |
+
+No hay registro público. La navegación muestra las secciones disponibles una vez
+confirmado el rol; los permisos sobre los datos siguen en Supabase.
 
 ## Variables gestionadas por el propietario
 
@@ -47,6 +53,14 @@ npm test           # pruebas con Vitest (una pasada)
   está fuera del contrato, la interfaz falla cerrada: no muestra ningún rol.
 - Al cambiar de usuario se descarta cualquier rol ya resuelto y se ignora una
   respuesta tardía del usuario anterior.
+
+## Biblioteca y editor (administrador)
+
+- **Checklists** abre la biblioteca. La búsqueda por título y el filtro de publicación
+  funcionan sobre las versiones cargadas, sin una consulta por cada cambio de filtro.
+- **Nueva plantilla** abre el editor de título, área e ítems ordenados. Guardá el
+  borrador antes de publicar; editar una versión publicada crea un borrador nuevo.
+- Si un guardado no se pudo confirmar, usá **Actualizar lista** antes de volver a editar.
 
 ## Asignación de checklists (administrador)
 
@@ -101,6 +115,22 @@ trabajador una versión publicada con fechas distintas (ayer, hoy, futura) y com
 que cada uno ve solo sus asignaciones con la versión fijada y la etiqueta `Vencida` /
 `Vence pronto` / `Pendiente`. El administrador no ve la bandeja.
 
+## Historial de inspecciones (administrador)
+
+El historial muestra los intentos registrados con su versión, hora de Santiago,
+respuestas y observaciones originales. Podés filtrar por área, trabajador y rango de fechas
+civiles de Santiago. La fecha **Hasta** incluye todo el día indicado.
+
+El resumen usa los mismos resultados cargados: número de intentos y respuestas conformes
+sobre el total de respuestas evaluadas. No mide cuántas asignaciones se completaron ni
+calcula cumplimiento por sucursal. Si no hay respuestas evaluadas, no se muestra un porcentaje.
+
+En un proyecto nuevo, el envío y el historial requieren las migraciones
+[004](supabase/migrations/202612090004_inspection_attempts.sql),
+[005](supabase/migrations/202612090005_inspection_reads.sql) y
+[006](supabase/migrations/202612090006_inspection_history.sql), después de las anteriores.
+Comprobá cuáles faltan antes de aplicar cualquier migración. La aplicación no las ejecuta.
+
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
@@ -113,11 +143,25 @@ que cada uno ve solo sus asignaciones con la versión fijada y la etiqueta `Venc
    habilita RLS, concede solo lectura a usuarios autenticados y limita esa lectura
    a la fila del usuario actual.
 
-## Limitaciones
+## Pendientes y mockups inactivos
 
-- Las pruebas locales usan dobles deterministas y no verifican la autenticación
-  alojada, la ejecución de las políticas RLS ni un envío real. Para probar el flujo
-  con datos ficticios: `npm test -- src/assignments/AssignmentInbox.test.tsx`.
-- La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar.
-- No hay notificaciones, corrección de inspecciones ya enviadas, roles adicionales,
-  invitaciones ni enrutamiento.
+Las secciones **Próximamente** y los mockups son informativos: no envían ni guardan datos.
+Los controles operativos se limitan a lo que admite el backend actual.
+
+| Pendiente | Antes de habilitarlo |
+| --- | --- |
+| Sucursales y métricas por sucursal | Asociar sucursales con usuarios, plantillas y asignaciones; definir permisos por sitio. |
+| Editor avanzado | Definir persistencia y versionado de secciones, descripción y reglas por ítem. Adaptar la vista previa al mismo modelo. |
+| «No aplica», fotos y evidencia | Ampliar las reglas de respuesta, validación y almacenamiento por ítem o inspección. |
+| Borradores de inspección y «Seguir después» | Definir guardado y reanudación sin reemplazar una inspección enviada ni su versión fijada. |
+| Hallazgos, planes de acción, documentos y configuración | Implementar datos, acciones y permisos. Definir metas y comparaciones antes de mostrar indicadores. |
+| Nombres de trabajadores en el historial | Resolver cómo leer rótulos sin exponer datos de cuentas a roles no autorizados. Por ahora el historial muestra el identificador. |
+
+## Verificación local
+
+- `npm test` ejecuta pruebas con clientes simulados. No verifica la autenticación
+  alojada, las políticas RLS aplicadas en remoto ni un envío real.
+- Para probar el flujo de bandeja sin tocar Supabase:
+  `npm test -- src/assignments/AssignmentInbox.test.tsx`.
+- La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar. No permite
+  corregir inspecciones ya enviadas, registrar cuentas, enviar invitaciones o notificaciones.
