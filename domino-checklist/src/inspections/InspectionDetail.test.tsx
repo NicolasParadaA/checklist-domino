@@ -75,6 +75,7 @@ it('shows the exact pinned items in their frozen order, without answer or send c
   expect(screen.queryByRole('radio')).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   expect(screen.queryByText(/Enviada/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Funciones pendientes/)).not.toBeInTheDocument()
   expect(screen.getByRole('alert')).toHaveTextContent(NOT_SENT)
 })
 
