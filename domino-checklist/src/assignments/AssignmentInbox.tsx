@@ -246,6 +246,9 @@ export function AssignmentInbox({
             <InspectionDetail
               inspection={activeOpened.data}
               submission={submission}
+              verification={!submit && activeOpened.recovering
+                ? { readAttempt: activeOpened.client.open.bind(activeOpened.client) }
+                : undefined}
               recovering={activeOpened.recovering}
               onConfirmed={(confirmed) => {
                 if (activeOpened.request === latestOpen.current && confirmed.id === activeOpened.data.id) {

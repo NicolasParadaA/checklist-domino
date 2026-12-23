@@ -95,12 +95,15 @@ function storedAttempt(opened: OpenedInspection, assignmentId: string, expectedA
 export function InspectionDetail({
   inspection,
   submission,
+  verification,
   recovering = false,
   onConfirmed,
 }: {
   inspection: OpenedInspection
   /** Optional: without it the detail never sends. */
   submission?: InspectionSubmission
+  /** Allows recovery after the adapter loses write capability. */
+  verification?: Pick<InspectionSubmission, 'readAttempt'>
   /** A previous detail started a send whose outcome still needs verification. */
   recovering?: boolean
   /** Called once, when a send is really confirmed, so a caller may refresh. */
@@ -141,7 +144,7 @@ export function InspectionDetail({
     onConfirmed?.({ ...inspection, ...attempt })
   }
 
-  async function readBack(client: InspectionSubmission, token: number, fallback: Phase, expectedAttemptId?: string) {
+  async function readBack(client: Pick<InspectionSubmission, 'readAttempt'>, token: number, fallback: Phase, expectedAttemptId?: string) {
     const assignmentId = id
     // Only a read of the same assignment may settle a doubt about the send.
     setPhase((current) => (current.kind === 'confirmed' ? current : { kind: 'checking' }))
@@ -207,7 +210,7 @@ export function InspectionDetail({
   }
 
   async function checkAgain() {
-    const client = submission
+    const client = submission ?? verification
     if (!client || hasStoredAttempt || pending.current !== null) return
     const token = ++session.current
     pending.current = token
@@ -215,10 +218,11 @@ export function InspectionDetail({
     await readBack(client, token, fallback)
   }
 
-  // Read-only reflects props. A writable detail honors a stored attempt over pending UI work.
-  // Once stored, a later stale snapshot cannot reopen the writable form.
-  const writablePhase: Phase = recovering && phase.kind === 'editing' ? { kind: 'uncertain' } : phase
-  const shown = submission === undefined || hasStoredAttempt ? fromRead : writablePhase
+  // Plain read-only reflects props; a recovering detail can verify without a form.
+  // A stored attempt always takes precedence over an unfinished check.
+  const canCheck = submission !== undefined || (recovering && verification !== undefined)
+  const activePhase: Phase = recovering && phase.kind === 'editing' ? { kind: 'uncertain' } : phase
+  const shown = !canCheck || hasStoredAttempt ? fromRead : activePhase
   const feedback = feedbackOf(shown)
   const status = shown.kind === 'sending' ? SENDING : shown.kind === 'checking' ? CHECKING : null
   // A confirmed attempt is never editable again; an answered draft survives a rejection.
