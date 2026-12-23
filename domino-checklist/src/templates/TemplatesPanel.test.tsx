@@ -52,6 +52,22 @@ it('filters returned checklist versions locally and opens the matching draft', a
   expect(client.publish).not.toHaveBeenCalled()
 })
 
+it('shows unsupported rich template setup as an inactive upcoming feature', async () => {
+  const client = {
+    list: vi.fn<TemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] }),
+    saveDraft: vi.fn<TemplatesClient['saveDraft']>(),
+    publish: vi.fn<TemplatesClient['publish']>(),
+  }
+  const user = userEvent.setup()
+  render(<TemplatesPanel client={client} />)
+  await screen.findByText('No hay plantillas todavía.')
+  await user.click(screen.getByRole('button', { name: 'Nueva plantilla' }))
+  expect(screen.getByLabelText('Funciones pendientes')).toHaveTextContent(/Próximamente.*secciones y descripción/i)
+  const pendingFeature = /secciones|descripción|reglas de respuesta|evidencia por ítem|vista previa/i
+  expect(screen.queryByRole('button', { name: pendingFeature })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: pendingFeature })).not.toBeInTheDocument()
+})
+
 it('edits and publishes the ordered vehicle checklist, then saves changes as a new draft', async () => {
   const draft = {
     id: 'v1', templateId: 'template', version: 1, title: 'Montacargas', area: 'vehicles',
