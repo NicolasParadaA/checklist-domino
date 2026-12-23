@@ -25,10 +25,16 @@ const upcoming = [
 
 export function ConnectedNavigation({
   role,
+  availableSections,
+  onNavigate,
 }: {
   role: 'admin' | 'worker'
+  availableSections?: readonly string[]
+  onNavigate?: () => void
 }) {
-  const entries = role === 'admin' ? adminEntries : workerEntries
+  const entries = (role === 'admin' ? adminEntries : workerEntries).filter(({ id }) =>
+    id === 'inicio' || !availableSections || availableSections.includes(id),
+  )
 
   return (
     <nav aria-label="Navegación principal" className="space-y-6">
@@ -38,7 +44,7 @@ export function ConnectedNavigation({
       <ul className="space-y-1">
         {entries.map(({ id, label, icon }) => (
           <li key={id}>
-            <a href={`#${id}`} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-200 hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2">
+            <a href={`#${id}`} onClick={onNavigate} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-200 hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2">
               <span aria-hidden="true" className={`pi text-xl ${icon}`} /> {label}
             </a>
           </li>

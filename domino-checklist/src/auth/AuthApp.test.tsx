@@ -69,7 +69,9 @@ describe('AuthApp sign-in and role view', () => {
     expect(list).not.toHaveBeenCalled()
 
     act(() => fake.emitSession({ id: 'user-a' }))
-    expect(await screen.findByRole('heading', heading)).toBeInTheDocument()
+    const history = await screen.findByRole('heading', heading)
+    expect(screen.getByRole('link', { name: heading.name })).toHaveAttribute('href', '#inspecciones')
+    expect(screen.getByRole('region', { name: 'Historial administrativo' })).toContainElement(history)
     expect(list).toHaveBeenCalledExactlyOnceWith({})
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
@@ -85,6 +87,7 @@ describe('AuthApp sign-in and role view', () => {
       }] })
     })
     expect(screen.queryByRole('heading', heading)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: heading.name })).not.toBeInTheDocument()
     expect(screen.queryByText(/Registro tardío/)).not.toBeInTheDocument()
     expect(list).toHaveBeenCalledTimes(1)
   })
@@ -236,18 +239,33 @@ describe('AuthApp session lifecycle', () => {
 
     const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
     const assignmentsHeading = screen.getByRole('heading', { name: 'Asignar checklist' })
+    expect(screen.getByRole('region', { name: 'Biblioteca de checklists' })).toContainElement(templatesHeading)
+    expect(screen.getByRole('region', { name: 'Asignaciones de checklists' })).toContainElement(assignmentsHeading)
+    expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('href', '#checklists')
+    expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('href', '#asignaciones')
+    expect(screen.queryByRole('link', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
     expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
     expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
 
     const user = userEvent.setup()
+    const menu = screen.getByRole('button', { name: 'Menú PREVEO' })
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
+    await user.click(menu)
+    expect(menu).toHaveAttribute('aria-expanded', 'true')
+    await user.click(screen.getByRole('link', { name: 'Checklists' }))
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Navegación principal' })).not.toBeInTheDocument()
     expect(templatesHeading).not.toBeInTheDocument()
     expect(assignmentsHeading).not.toBeInTheDocument()
     expect(fake.calls.signOut).toBe(1)
 
     await submitCredentials('worker@example.test', 'secret')
-    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
+    expect(screen.getByRole('region', { name: 'Bandeja del trabajador' })).toContainElement(inboxHeading)
+    expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('href', '#bandeja')
+    expect(screen.queryByRole('link', { name: 'Asignaciones' })).not.toBeInTheDocument()
     expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
@@ -443,7 +461,8 @@ describe('AuthApp worker inspection reads', () => {
 
     act(() => fake.emitSession({ id: 'user-b' }))
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
-    const row = (await screen.findAllByRole('listitem'))[0]
+    const inbox = within(screen.getByRole('region', { name: 'Bandeja del trabajador' }))
+    const row = (await inbox.findAllByRole('listitem'))[0]
     expect(row).toHaveTextContent('Vehículos · v2 · Vence el 0001-01-01')
     expect(within(row).getByText('Vencida')).toBeInTheDocument()
     expect(inspections.listPending).toHaveBeenCalledTimes(1)
@@ -490,7 +509,8 @@ describe('AuthApp worker inspection reads', () => {
     await submitCredentials('worker@example.test', 'secret')
 
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
-    const row = (await screen.findAllByRole('listitem'))[0]
+    const inbox = within(screen.getByRole('region', { name: 'Bandeja del trabajador' }))
+    const row = (await inbox.findAllByRole('listitem'))[0]
     expect(within(row).getByText('Vencida')).toBeInTheDocument()
     expect(listMine).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: /^Abrir / })).not.toBeInTheDocument()

@@ -18,8 +18,9 @@ import {
   type SupabaseConfigProblem,
   type SupabaseConfigResult,
 } from '../lib/supabaseConfig'
+import { ConnectedNavigation } from '../preveo/ConnectedNavigation'
 import { TemplatesPanel } from '../templates/TemplatesPanel'
-import { APP_ROLE_LABELS } from './appRole'
+import { APP_ROLE_LABELS, type AppRole } from './appRole'
 import {
   createAuthClient as createSupabaseAuthClient,
   type AuthClient,
@@ -54,16 +55,35 @@ export type AuthAppProps = {
   createAuthClient?: CreateAuthClient
 }
 
-function AppShell({ children }: { children: ReactNode }) {
+type ShellNavigation = { userId: string; role: AppRole; sections: readonly string[] }
+
+function PreveoSidebar({ role, sections }: ShellNavigation) {
+  const [open, setOpen] = useState(false)
   return (
-    <Box component="main" sx={{ maxWidth: 460, mx: 'auto', px: 2, py: 8 }}>
-      <Stack spacing={3}>
-        <Typography variant="h4" component="h1">
-          Checklist Dominó
-        </Typography>
-        {children}
-      </Stack>
-    </Box>
+    <aside className="bg-slate-950 p-4 text-white lg:w-64 lg:shrink-0">
+      <button type="button" aria-expanded={open} aria-controls="preveo-navigation"
+        className="flex min-h-11 items-center gap-2 rounded-xl border border-slate-600 px-3 font-semibold focus-visible:outline-2 lg:hidden"
+        onClick={() => setOpen((previous) => !previous)}>
+        <span aria-hidden="true" className="pi pi-bars" /> Menú PREVEO
+      </button>
+      <div id="preveo-navigation" className={open ? 'mt-2 lg:mt-0' : 'hidden lg:block'}>
+        <ConnectedNavigation role={role} availableSections={sections} onNavigate={() => setOpen(false)} />
+      </div>
+    </aside>
+  )
+}
+
+function AppShell({ children, navigation }: { children: ReactNode; navigation?: ShellNavigation }) {
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
+      {navigation ? <PreveoSidebar key={navigation.userId} {...navigation} /> : null}
+      <main id="inicio" tabIndex={-1} className={`mx-auto w-full min-w-0 px-4 py-8 sm:px-8 ${navigation ? 'max-w-5xl' : 'max-w-md'}`}>
+        <Stack spacing={3}>
+          <h1 className="m-0 text-3xl font-bold tracking-tight">{navigation ? 'Hola, equipo' : 'PREVEO'}</h1>
+          {children}
+        </Stack>
+      </main>
+    </div>
   )
 }
 
@@ -200,25 +220,42 @@ function ConfiguredAuthApp({
 }) {
   const [client] = useState(() => createClient(config))
   const { state, signIn, signOut } = useAuthSession(client)
+  const navigation = state.status === 'authenticated' ? {
+    userId: state.userId,
+    role: state.role,
+    sections: state.role === 'admin' ? [
+      ...(client.templates ? ['checklists'] : []),
+      ...(client.assignments ? ['asignaciones'] : []),
+      ...(client.inspectionHistory ? ['inspecciones'] : []),
+    ] : client.assignments ? ['bandeja'] : [],
+  } : undefined
 
   return (
-    <AppShell>
+    <AppShell navigation={navigation}>
       {state.status === 'initializing' ? <SessionLoading /> : null}
       {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
       {state.status !== 'initializing' && state.status !== 'signed-out' ? (
         <SessionPanel state={state} signOut={signOut} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.templates ? (
-        <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
+        <section id="checklists" aria-label="Biblioteca de checklists" tabIndex={-1}>
+          <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
+        </section>
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.assignments ? (
-        <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
+        <section id="asignaciones" aria-label="Asignaciones de checklists" tabIndex={-1}>
+          <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
+        </section>
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.inspectionHistory ? (
-        <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
+        <section id="inspecciones" aria-label="Historial administrativo" tabIndex={-1}>
+          <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
+        </section>
       ) : null}
       {state.status === 'authenticated' && state.role === 'worker' && client.assignments ? (
-        <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
+        <section id="bandeja" aria-label="Bandeja del trabajador" tabIndex={-1}>
+          <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
+        </section>
       ) : null}
     </AppShell>
   )
