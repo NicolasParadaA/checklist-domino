@@ -59,6 +59,18 @@ describe('AuthApp configuration boundary', () => {
 })
 
 describe('AuthApp sign-in and role view', () => {
+  it('presents a named sign-in form with the original credential semantics', async () => {
+    renderApp(configured)
+
+    const form = within(await screen.findByRole('form', { name: 'Iniciar sesión' }))
+    expect(form.getByLabelText('Correo')).toHaveAttribute('type', 'email')
+    expect(form.getByLabelText('Correo')).toHaveAttribute('autocomplete', 'username')
+    expect(form.getByLabelText('Contraseña')).toHaveAttribute('type', 'password')
+    expect(form.getByLabelText('Contraseña')).toHaveAttribute('autocomplete', 'current-password')
+    expect(form.getByRole('button', { name: 'Ingresar' })).toHaveAttribute('type', 'submit')
+    expect(screen.queryByRole('navigation', { name: 'Navegación principal' })).not.toBeInTheDocument()
+  })
+
   it('never displays an administrator history response after switching to a worker', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-b' },
