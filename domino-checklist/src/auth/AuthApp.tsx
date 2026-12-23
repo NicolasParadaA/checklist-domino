@@ -10,6 +10,7 @@ import {
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { AssignmentForm } from '../assignments/AssignmentForm'
 import { AssignmentInbox } from '../assignments/AssignmentInbox'
+import { InspectionHistoryPanel } from '../inspections/InspectionHistoryPanel'
 import {
   SUPABASE_PUBLISHABLE_KEY_VARIABLE,
   SUPABASE_URL_VARIABLE,
@@ -212,6 +213,9 @@ function ConfiguredAuthApp({
       ) : null}
       {state.status === 'authenticated' && state.role === 'admin' && client.assignments ? (
         <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
+      ) : null}
+      {state.status === 'authenticated' && state.role === 'admin' && client.inspectionHistory ? (
+        <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
       ) : null}
       {state.status === 'authenticated' && state.role === 'worker' && client.assignments ? (
         <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
