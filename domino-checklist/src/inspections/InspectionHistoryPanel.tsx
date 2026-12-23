@@ -1,10 +1,12 @@
-import { Alert, Button, Stack, TextField, Typography } from '@mui/material'
-import { useEffect, useState, type FormEvent } from 'react'
+import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { Message } from 'primereact/message'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
 import { TEMPLATE_AREAS } from '../templates/templatesClient'
 import { formatSantiagoDateTime, historyDateBounds } from './historyCalendar'
 import type {
-  InspectionHistoryClient, InspectionHistoryFilter, InspectionHistoryResult,
+  InspectionHistoryAttempt, InspectionHistoryClient, InspectionHistoryFilter, InspectionHistoryResult,
 } from './inspectionHistoryClient'
 
 const EMPTY = { area: '', workerId: '', from: '', to: '' }
@@ -20,7 +22,43 @@ type Read = {
   workerIds: readonly string[]
 }
 
+const CONTROL = 'p-inputtext p-component min-h-11 w-full min-w-0'
+const percent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 1 })
+
+function HistorySummary({ attempts }: { attempts: readonly InspectionHistoryAttempt[] }) {
+  let compliant = 0
+  let nonCompliant = 0
+  for (const { answers } of attempts) {
+    for (const answer of answers) {
+      if (answer.result === 'conforme') compliant++
+      if (answer.result === 'no_conforme') nonCompliant++
+    }
+  }
+  const evaluated = compliant + nonCompliant
+  const metrics = [
+    ['Intentos', attempts.length],
+    ['Respuestas conformes', compliant],
+    ['Respuestas no conformes', nonCompliant],
+    ['Conformidad de respuestas', evaluated ? percent.format(compliant / evaluated) : 'Sin respuestas evaluadas'],
+  ] as const
+  return (
+    <section aria-label="Resumen del historial" className="rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+      <h3 className="m-0 text-lg font-semibold">Resumen del historial</h3>
+      <p className="mt-1 text-sm text-slate-600">Calculado sobre los resultados mostrados, no sobre el total de asignaciones.</p>
+      <dl className="m-0 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {metrics.map(([label, value]) => (
+          <div key={label} className="min-w-0 rounded-xl bg-slate-100 p-3">
+            <dt className="text-sm font-medium text-slate-700">{label}</dt>
+            <dd className="m-0 mt-1 text-lg font-bold text-slate-950">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  )
+}
+
 export function InspectionHistoryPanel({ client }: { client: InspectionHistoryClient }) {
+  const filterId = useId()
   const [draft, setDraft] = useState(EMPTY)
   const [query, setQuery] = useState<Query>({ filter: {} })
   const [read, setRead] = useState<Read | null>(null)
@@ -83,62 +121,75 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
   }
 
   return (
-    <Stack component="section" aria-labelledby="inspection-history-heading" spacing={2}>
-      <Typography id="inspection-history-heading" component="h2" variant="h5">
-        Historial de inspecciones
-      </Typography>
-      <Stack component="form" onSubmit={apply} spacing={1.5}>
-        <TextField select label="Área" value={draft.area}
-          onChange={(event) => update('area', event.target.value)}
-          slotProps={{ select: { native: true } }}>
-          <option value="">Todas las áreas</option>
-          {TEMPLATE_AREAS.map((area) => <option key={area} value={area}>{AREA_LABELS[area]}</option>)}
-        </TextField>
-        <TextField label="Desde (fecha de Santiago)" type="date" value={draft.from}
-          onChange={(event) => update('from', event.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }} />
-        <TextField label="Hasta (fecha de Santiago)" type="date" value={draft.to}
-          onChange={(event) => update('to', event.target.value)}
-          slotProps={{ inputLabel: { shrink: true } }} helperText="Incluye todo el día seleccionado." />
-        <TextField select label="Trabajador" value={draft.workerId}
-          onChange={(event) => update('workerId', event.target.value)}
-          slotProps={{ select: { native: true } }}>
-          <option value="">Todos los trabajadores</option>
-          {ownRead?.workerIds.map((id) => <option key={id} value={id}>{id}</option>)}
-        </TextField>
-        {validation && <Alert severity="error">{validation}</Alert>}
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          <Button type="submit" variant="contained" disabled={!result}>Aplicar filtros</Button>
-          <Button type="button" variant="outlined" onClick={reset} disabled={!result}>Restablecer</Button>
-        </Stack>
-      </Stack>
-      {!result && <Typography role="status">Cargando historial…</Typography>}
+    <section aria-labelledby="inspection-history-heading" className="grid gap-4 text-slate-900">
+      <h2 id="inspection-history-heading" className="m-0 text-2xl font-semibold">Historial de inspecciones</h2>
+      <form aria-label="Filtros del historial" onSubmit={apply}
+        className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor={`${filterId}-area`} className="text-sm font-medium">Área</label>
+            <select id={`${filterId}-area`} value={draft.area} className={CONTROL}
+              onChange={(event) => update('area', event.target.value)}>
+              <option value="">Todas las áreas</option>
+              {TEMPLATE_AREAS.map((area) => <option key={area} value={area}>{AREA_LABELS[area]}</option>)}
+            </select>
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor={`${filterId}-worker`} className="text-sm font-medium">Trabajador</label>
+            <select id={`${filterId}-worker`} value={draft.workerId} className={CONTROL}
+              onChange={(event) => update('workerId', event.target.value)}>
+              <option value="">Todos los trabajadores</option>
+              {ownRead?.workerIds.map((id) => <option key={id} value={id}>{id}</option>)}
+            </select>
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor={`${filterId}-from`} className="text-sm font-medium">Desde (fecha de Santiago)</label>
+            <InputText id={`${filterId}-from`} type="date" value={draft.from} className="min-h-11 w-full min-w-0"
+              onChange={(event) => update('from', event.target.value)} />
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <label htmlFor={`${filterId}-to`} className="text-sm font-medium">Hasta (fecha de Santiago)</label>
+            <InputText id={`${filterId}-to`} type="date" value={draft.to} className="min-h-11 w-full min-w-0"
+              aria-describedby={`${filterId}-to-help`} onChange={(event) => update('to', event.target.value)} />
+            <p id={`${filterId}-to-help`} className="m-0 text-xs text-slate-600">Incluye todo el día seleccionado.</p>
+          </div>
+        </div>
+        {validation && <Message severity="error" text={validation} />}
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button type="submit" label="Aplicar filtros" disabled={!result} />
+          <Button type="button" label="Restablecer" outlined onClick={reset} disabled={!result} />
+        </div>
+      </form>
+      {!result && <p role="status">Cargando historial…</p>}
       {result?.ok === false && (result.reason === 'unauthorized'
-        ? <Alert severity="error">No tienes permiso para consultar este historial.</Alert>
-        : <Stack spacing={1}>
-            <Alert severity="error">No se pudo cargar el historial.</Alert>
-            <Button onClick={() => setQuery({ filter: query.filter })}>Reintentar</Button>
-          </Stack>)}
+        ? <Message severity="error" text="No tienes permiso para consultar este historial." />
+        : <div className="grid gap-2">
+            <Message severity="error" text="No se pudo cargar el historial." />
+            <Button type="button" label="Reintentar" className="justify-self-start" onClick={() => setQuery({ filter: query.filter })} />
+          </div>)}
+      {result?.ok && <HistorySummary attempts={result.data} />}
       {result?.ok && result.data.length === 0 && (
-        <Typography role="status">No hay inspecciones para los filtros seleccionados.</Typography>
+        <p role="status">No hay inspecciones para los filtros seleccionados.</p>
       )}
       {result?.ok && result.data.map((attempt) => (
-        <Stack key={attempt.attemptId} component="article" spacing={0.75}
-          sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5, overflowWrap: 'anywhere' }}>
-          <Typography component="h3" variant="subtitle1">
+        <article key={attempt.attemptId} className="grid min-w-0 gap-2 rounded-2xl border border-solid border-slate-200 bg-white p-4 wrap-anywhere sm:p-6">
+          <h3 className="m-0 text-lg font-semibold">
             {attempt.title} · {AREA_LABELS[attempt.area]} · intento {attempt.attemptNo}
-          </Typography>
-          <Typography>Versión de la plantilla: v{attempt.version}</Typography>
-          <Typography>Autor: {attempt.workerId}</Typography>
-          <Typography>Enviada: {formatSantiagoDateTime(attempt.submittedAt)} (Santiago)</Typography>
+          </h3>
+          <p className="m-0 text-sm text-slate-700">Versión de la plantilla: v{attempt.version}</p>
+          <p className="m-0 text-sm text-slate-700">Autor: {attempt.workerId}</p>
+          <p className="m-0 text-sm text-slate-700">Enviada: {formatSantiagoDateTime(attempt.submittedAt)} (Santiago)</p>
           {attempt.answers.map((answer, index) => (
-            <Stack key={index} spacing={0.25}>
-              <Typography>{attempt.items[index]}: {answer.result === 'conforme' ? 'Conforme' : 'No conforme'}</Typography>
-              {answer.observation && <Typography>Observación: {answer.observation}</Typography>}
-            </Stack>
+            <div key={index} className="rounded-lg bg-slate-50 p-2 text-sm">
+              <p className={answer.result === 'conforme' ? 'm-0 font-medium text-green-800' : 'm-0 font-medium text-red-800'}>
+                {attempt.items[index]}: {answer.result === 'conforme' ? 'Conforme' : 'No conforme'}
+              </p>
+              {answer.observation && <p className="m-0 mt-1">Observación: {answer.observation}</p>}
+            </div>
           ))}
-        </Stack>
+        </article>
       ))}
-    </Stack>
+      <p className="m-0 text-sm text-slate-600">Próximamente: indicadores por sucursal, hallazgos y acciones, metas y comparaciones por período.</p>
+    </section>
   )
 }
