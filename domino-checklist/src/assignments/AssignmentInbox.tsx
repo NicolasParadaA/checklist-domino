@@ -1,4 +1,5 @@
-import { Alert, Box, Button, Chip, Stack, Typography } from '@mui/material'
+import { Button } from 'primereact/button'
+import { Message } from 'primereact/message'
 import { useEffect, useRef, useState } from 'react'
 import { InspectionDetail, type InspectionSubmission } from '../inspections/InspectionDetail'
 import type { InspectionsClient, OpenedInspection } from '../inspections/inspectionsClient'
@@ -186,62 +187,55 @@ export function AssignmentInbox({
 
   return (
     <>
-      <Stack
-        component="section"
+      <section
         aria-labelledby="inbox-heading"
         aria-hidden={selected === null ? undefined : true}
-        spacing={2}
-        sx={selected === null ? undefined : { display: 'none' }}
+        className={selected === null ? 'flex flex-col gap-4' : 'hidden'}
       >
-        <Typography id="inbox-heading" component="h2" variant="h5">Mi bandeja</Typography>
-        {load === 'loading' && <Typography role="status">Cargando asignaciones…</Typography>}
-        {load === 'error' && (
-          <Alert severity="error">No pudimos cargar tus asignaciones. Inténtalo de nuevo.</Alert>
-        )}
-        {load === 'ready' && assignments.length === 0 && (
-          <Typography>No tienes asignaciones pendientes.</Typography>
-        )}
+        <h2 id="inbox-heading" className="m-0 text-2xl font-semibold">Mi bandeja</h2>
+        {load === 'loading' && <p role="status">Cargando asignaciones…</p>}
+        {load === 'error' && <Message severity="error" text="No pudimos cargar tus asignaciones. Inténtalo de nuevo." />}
+        {load === 'ready' && assignments.length === 0 && <p>No tienes asignaciones pendientes.</p>}
         {load === 'ready' && assignments.length > 0 && (
-          <Stack component="ul" spacing={1.5} sx={{ listStyle: 'none', m: 0, p: 0 }}>
+          <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
             {assignments.map((assignment) => {
               const status = deadlineStatus(assignment.dueOn, today)
               return (
-                <Box component="li" key={assignment.id}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                    <Typography component="h3" variant="subtitle1">{assignment.title}</Typography>
-                    <Chip
-                      size="small"
-                      label={DEADLINE_LABELS[status]}
-                      color={status === 'overdue' ? 'error' : status === 'due-soon' ? 'warning' : 'default'}
-                    />
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary">
-                    {`${AREA_LABELS[assignment.area]} · v${assignment.version} · Vence el ${assignment.dueOn}`}
-                  </Typography>
-                  {inspections ? (
-                    <Button
-                      variant="outlined"
-                      sx={{ mt: 1 }}
-                      aria-label={`Abrir ${assignment.title}`}
-                      onClick={() => void openInspection(assignment.id)}
-                    >
-                      Abrir
-                    </Button>
-                  ) : null}
-                </Box>
+                <li key={assignment.id} className="min-w-0">
+                  <article aria-labelledby={`assignment-${assignment.id}-title`}
+                    className="flex h-full flex-col gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-slate-900 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <h3 id={`assignment-${assignment.id}-title`} className="m-0 min-w-0 text-lg font-semibold wrap-anywhere">{assignment.title}</h3>
+                      <span className={`rounded-full px-2 py-1 text-xs font-semibold ${status === 'overdue' ? 'bg-red-100 text-red-800' : status === 'due-soon' ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700'}`}>
+                        {DEADLINE_LABELS[status]}
+                      </span>
+                    </div>
+                    <p className="m-0 text-sm text-slate-600">
+                      {`${AREA_LABELS[assignment.area]} · v${assignment.version} · Vence el ${assignment.dueOn}`}
+                    </p>
+                    {inspections ? (
+                      <div className="mt-auto flex flex-col gap-2 pt-1 sm:flex-row">
+                        <Button type="button" label="Abrir" icon="pi pi-arrow-right" iconPos="right"
+                          aria-label={`Abrir ${assignment.title}`} onClick={() => void openInspection(assignment.id)} />
+                      </div>
+                    ) : null}
+                  </article>
+                </li>
               )
             })}
-          </Stack>
+          </ul>
         )}
-        <Button variant="outlined" onClick={() => void refresh()}>Actualizar bandeja</Button>
-        <Typography variant="body2" color="text.secondary">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <Button type="button" label="Actualizar bandeja" outlined onClick={() => void refresh()} />
+        </div>
+        <p className="m-0 text-sm text-slate-600">
           Tus asignaciones aparecen aquí solas; la bandeja no depende de notificaciones.
-        </Typography>
-      </Stack>
+        </p>
+      </section>
       {selected !== null ? (
-        <Stack spacing={2}>
-          {openState === 'loading' ? <Typography role="status">Abriendo checklist…</Typography> : null}
-          {openState === 'error' ? <Alert severity="error">{OPEN_ERROR}</Alert> : null}
+        <div className="flex flex-col gap-4">
+          {openState === 'loading' ? <p role="status">Abriendo checklist…</p> : null}
+          {openState === 'error' ? <Message severity="error" text={OPEN_ERROR} /> : null}
           {openState === 'ready' && activeOpened ? (
             <InspectionDetail
               inspection={activeOpened.data}
@@ -257,8 +251,8 @@ export function AssignmentInbox({
               }}
             />
           ) : null}
-          <Button variant="outlined" onClick={back}>Volver a la bandeja</Button>
-        </Stack>
+          <Button type="button" label="Volver a la bandeja" outlined onClick={back} />
+        </div>
       ) : null}
     </>
   )

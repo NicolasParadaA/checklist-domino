@@ -25,6 +25,15 @@ function renderInbox(listMine: ListMine['listMine']) {
   return render(<AssignmentInbox client={{ listMine }} now={() => today} />)
 }
 
+it('presents each assignment as an accessible PREVEO card', async () => {
+  renderInbox(vi.fn(loaded))
+
+  const row = (await screen.findAllByRole('listitem'))[0]
+  expect(within(row).getByRole('article', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(within(row).getByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+  expect(within(row).getByText('Vencida')).toBeInTheDocument()
+})
+
 it('shows the pinned version and a local-calendar deadline label per assignment', async () => {
   renderInbox(vi.fn(loaded))
 

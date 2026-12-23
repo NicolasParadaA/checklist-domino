@@ -24,6 +24,18 @@ function observationOf(item: string) {
   return screen.getByLabelText(`Observación de ${item}`)
 }
 
+it('labels unsupported checklist features as inert mockups without actionable controls', () => {
+  renderForm()
+
+  const mockups = screen.getByRole('region', { name: 'Funciones pendientes (mockup inactivo)' })
+  expect(mockups).toHaveTextContent('No aplica')
+  expect(mockups).toHaveTextContent('Fotos y evidencia')
+  expect(mockups).toHaveTextContent('Borrador y Seguir después')
+  expect(within(mockups).queryAllByRole('button')).toHaveLength(0)
+  expect(within(mockups).queryAllByRole('checkbox')).toHaveLength(0)
+  expect(within(mockups).queryAllByRole('textbox')).toHaveLength(0)
+})
+
 it('asks for one named required answer per item, in pinned order, with no default answer', () => {
   renderForm()
 
@@ -37,6 +49,8 @@ it('asks for one named required answer per item, in pinned order, with no defaul
     const radios = within(group).getAllByRole('radio')
     // Both answers keep a written label; colour is never the only indication.
     expect(radios.map((radio) => radio.closest('label')?.textContent)).toEqual(['Conforme', 'No conforme'])
+    expect(radios[0]).toHaveClass('accent-green-700')
+    expect(radios[1]).toHaveClass('accent-red-700')
     expect(radios.map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, false])
   }
   expect(observationOf('Extintor')).toBeInTheDocument()

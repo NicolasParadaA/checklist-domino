@@ -1,4 +1,3 @@
-import { Alert, Button, Stack, Typography } from '@mui/material'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
 import { InspectionForm } from './InspectionForm'
@@ -229,33 +228,41 @@ export function InspectionDetail({
   const locked = submission === undefined || (shown.kind !== 'editing' && shown.kind !== 'invalid')
 
   return (
-    <Stack component="section" aria-labelledby="inspection-detail-heading" spacing={2}>
-      <Typography id="inspection-detail-heading" component="h2" variant="h5">{inspection.title}</Typography>
-      <Typography variant="body2" color="text.secondary">
+    <section aria-labelledby="inspection-detail-heading" className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4">
+      <h2 id="inspection-detail-heading" className="m-0 text-xl font-bold text-slate-950 wrap-anywhere">{inspection.title}</h2>
+      <p className="text-sm text-slate-600">
         {`${AREA_LABELS[inspection.area]} · v${inspection.version} · Vence el ${inspection.dueOn}`}
-      </Typography>
-      {status === null ? null : <Typography role="status" variant="body2">{status}</Typography>}
+      </p>
+      {status === null ? null : <p role="status" className="text-sm font-medium text-blue-900">{status}</p>}
       {shown.kind === 'confirmed' ? (
-        <Alert severity="success">
+        <p role="alert" className="rounded-lg border border-green-300 bg-green-50 p-4 font-medium text-green-950">
           {shown.submittedAt === null
             ? SENT_WITHOUT_TIME
             : <>Enviada el <time dateTime={shown.submittedAt}>{formatSubmittedAt(shown.submittedAt)}</time></>}
-        </Alert>
+        </p>
       ) : feedback === null ? null : (
-        <Alert severity={feedback.severity}>{feedback.message}</Alert>
+        <p role="alert" className={`rounded-lg border p-4 font-medium ${
+          feedback.severity === 'info' ? 'border-blue-300 bg-blue-50 text-blue-950' :
+            feedback.severity === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-950' :
+              'border-red-300 bg-red-50 text-red-950'
+        }`}>{feedback.message}</p>
       )}
       {submission !== undefined && shown.kind !== 'confirmed' ? (
         <InspectionForm key={id} items={items} onSubmit={send} disabled={locked} />
       ) : (
-        <Stack component="ol" spacing={1} sx={{ m: 0, pl: 3 }}>
+        <ol className="flex min-w-0 flex-col gap-2 pl-6">
           {items.map((item, index) => (
-            <Typography key={`item:${index}`} component="li" variant="body1">{item}</Typography>
+            <li key={`item:${index}`} className="text-base text-slate-900 wrap-anywhere">{item}</li>
           ))}
-        </Stack>
+        </ol>
       )}
       {shown.kind === 'uncertain' ? (
-        <Button variant="outlined" onClick={checkAgain}>Comprobar envío</Button>
+        <button
+          type="button"
+          onClick={checkAgain}
+          className="min-h-12 self-start rounded-lg border border-blue-800 px-5 py-3 font-semibold text-blue-900 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2"
+        >Comprobar envío</button>
       ) : null}
-    </Stack>
+    </section>
   )
 }

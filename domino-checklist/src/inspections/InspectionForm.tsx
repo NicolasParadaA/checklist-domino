@@ -1,15 +1,3 @@
-import {
-  Button,
-  FormControl,
-  FormControlLabel,
-  FormHelperText,
-  FormLabel,
-  Radio,
-  RadioGroup,
-  Stack,
-  TextField,
-  Typography,
-} from '@mui/material'
 import { useId, useState, type FormEvent } from 'react'
 import type { InspectionAnswer, InspectionAnswerResult } from './inspectionsClient'
 
@@ -17,15 +5,6 @@ import type { InspectionAnswer, InspectionAnswerResult } from './inspectionsClie
 const RESULT_LABELS: Record<InspectionAnswerResult, string> = {
   conforme: 'Conforme',
   no_conforme: 'No conforme',
-}
-
-/**
- * Colour is only an aid: «Conforme» is green and «No conforme» is red, while the
- * written label stays the indication. Values come from the MUI palette.
- */
-const RESULT_COLORS: Record<InspectionAnswerResult, 'success' | 'error'> = {
-  conforme: 'success',
-  no_conforme: 'error',
 }
 
 /**
@@ -110,62 +89,85 @@ export function InspectionForm({
   }
 
   return (
-    <Stack component="form" noValidate onSubmit={submit} spacing={2}>
-      <Typography variant="body2" color="text.secondary">
+    <form className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4" noValidate onSubmit={submit}>
+      <p className="text-sm text-slate-600">
         Marca una opción en cada ítem. Si eliges «No conforme», describe el hallazgo.
-      </Typography>
+      </p>
       {items.map((item, index) => {
         const draft = draftOf(drafts, index)
         const error = errors[index]
         const legendId = `${baseId}-item-${index}`
         const answerErrorId = `${legendId}-answer-error`
+        const observationId = `${legendId}-observation`
+        const observationErrorId = `${legendId}-observation-error`
         const observationRequired = draft.result === 'no_conforme'
         return (
-          <FormControl
-            key={`item:${index}`}
-            component="fieldset"
-            error={Boolean(error?.answer)}
-          >
-            <FormLabel component="legend" id={legendId}>
-              {item}
-            </FormLabel>
-            <RadioGroup
+          <fieldset key={`item:${index}`} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <legend id={legendId} className="max-w-full px-1 text-base font-semibold text-slate-900 wrap-anywhere">{item}</legend>
+            <div
+              role="radiogroup"
               aria-labelledby={legendId}
               aria-required="true"
-              // The inline help describes this group, not the whole form.
               aria-describedby={error?.answer ? answerErrorId : undefined}
-              value={draft.result ?? ''}
-              onChange={(event) => change(index, { result: event.target.value as InspectionAnswerResult })}
+              className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2"
             >
               {(Object.keys(RESULT_LABELS) as InspectionAnswerResult[]).map((result) => (
-                <FormControlLabel
+                <label
                   key={result}
-                  value={result}
-                  control={<Radio color={RESULT_COLORS[result]} disabled={disabled} />}
-                  label={RESULT_LABELS[result]}
-                />
+                  className={`flex min-h-11 items-center gap-3 rounded-lg border border-solid px-3 py-2 text-sm font-medium ${
+                    draft.result !== result ? 'border-slate-300 bg-white text-slate-800' : result === 'conforme'
+                      ? 'border-green-700 bg-green-50 text-green-950' : 'border-red-700 bg-red-50 text-red-950'
+                  } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                >
+                  <input
+                    type="radio"
+                    name={`${baseId}-answer-${index}`}
+                    value={result}
+                    checked={draft.result === result}
+                    disabled={disabled}
+                    onChange={() => change(index, { result })}
+                    className={`size-4 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 ${result === 'conforme' ? 'accent-green-700' : 'accent-red-700'}`}
+                  />
+                  {RESULT_LABELS[result]}
+                </label>
               ))}
-            </RadioGroup>
-            {error?.answer ? (
-              <FormHelperText id={answerErrorId} error>{error.answer}</FormHelperText>
-            ) : null}
-            <TextField
-              sx={{ mt: 1 }}
-              label={`Observación de ${item.trim()}`}
-              multiline
-              minRows={2}
+            </div>
+            {error?.answer ? <p id={answerErrorId} aria-live="polite" className="mt-2 text-sm text-red-700">{error.answer}</p> : null}
+            <div className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-800">
+              <label className="min-w-0 wrap-anywhere" htmlFor={observationId}>Observación de {item.trim()}</label>
+              {observationRequired ? <span>(obligatoria)</span> : null}
+            </div>
+            <textarea
+              id={observationId}
+              className="mt-1 min-h-20 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:bg-slate-100"
+              rows={2}
               disabled={disabled}
               value={draft.observation}
-              error={Boolean(error?.observation)}
-              helperText={error?.observation}
-              // The observation is required only for «No conforme»: say so to assistive tech.
-              slotProps={{ htmlInput: { 'aria-required': observationRequired } }}
+              required={observationRequired}
+              aria-required={observationRequired}
+              aria-invalid={Boolean(error?.observation)}
+              aria-describedby={error?.observation ? observationErrorId : undefined}
               onChange={(event) => change(index, { observation: event.target.value })}
             />
-          </FormControl>
+            {error?.observation ? <p id={observationErrorId} aria-live="polite" className="mt-1 text-sm text-red-700">{error.observation}</p> : null}
+          </fieldset>
         )
       })}
-      <Button type="submit" variant="contained" disabled={disabled}>Enviar inspección</Button>
-    </Stack>
+      <section aria-label="Funciones pendientes (mockup inactivo)" className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">
+        <h3 className="font-semibold">Funciones pendientes (mockup inactivo)</h3>
+        <ul className="mt-2 list-disc space-y-1 pl-5">
+          <li>No aplica</li>
+          <li>Fotos y evidencia</li>
+          <li>Borrador y Seguir después</li>
+        </ul>
+      </section>
+      <button
+        type="submit"
+        disabled={disabled}
+        className="min-h-12 w-full rounded-lg bg-blue-800 px-5 py-3 text-base font-semibold text-white hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:self-end"
+      >
+        Enviar inspección
+      </button>
+    </form>
   )
 }
