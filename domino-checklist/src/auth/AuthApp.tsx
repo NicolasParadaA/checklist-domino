@@ -51,31 +51,53 @@ export type AuthAppProps = {
 
 type ShellNavigation = { userId: string; role: AppRole; sections: readonly string[] }
 
-function PreveoSidebar({ role, sections }: ShellNavigation) {
+function ConnectedShell({ children, session, role, sections }: ShellNavigation & {
+  children: ReactNode
+  session: ReactNode
+}) {
   const [open, setOpen] = useState(false)
+  const shortcut = role === 'admin'
+    ? { section: 'asignaciones', label: 'Crear asignación', icon: 'pi-calendar' }
+    : { section: 'bandeja', label: 'Ir a mi bandeja', icon: 'pi-inbox' }
+
   return (
-    <aside className="bg-slate-950 p-4 text-white lg:w-64 lg:shrink-0">
-      <button type="button" aria-expanded={open} aria-controls="preveo-navigation"
-        className="flex min-h-11 items-center gap-2 rounded-xl border border-solid border-slate-600 px-3 font-semibold focus-visible:outline-2 lg:hidden"
-        onClick={() => setOpen((previous) => !previous)}>
-        <span aria-hidden="true" className="pi pi-bars" /> Menú PREVEO
-      </button>
-      <div id="preveo-navigation" className={open ? 'mt-2 lg:mt-0' : 'hidden lg:block'}>
+    <div className="preveo-shell relative min-h-screen bg-slate-50 font-sans text-slate-900 lg:flex">
+      <aside id="preveo-navigation" className={`${open ? 'block' : 'hidden'} absolute inset-x-4 top-16 z-10 max-h-3/4 overflow-y-auto rounded-2xl bg-blue-950 p-4 text-white shadow-lg lg:sticky lg:inset-x-auto lg:top-0 lg:flex lg:h-screen lg:max-h-none lg:w-60 lg:shrink-0 lg:flex-col lg:rounded-none lg:shadow-none xl:w-64`}>
         <ConnectedNavigation role={role} availableSections={sections} onNavigate={() => setOpen(false)} />
-      </div>
-    </aside>
+      </aside>
+      <main id="inicio" tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6 xl:p-8">
+        <div className="mx-auto w-full max-w-7xl space-y-6">
+          <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center gap-3">
+                <Button type="button" icon="pi pi-bars" text rounded aria-label="Menú PREVEO"
+                  aria-expanded={open} aria-controls="preveo-navigation"
+                  className="min-h-11 min-w-11 lg:hidden" onClick={() => setOpen((previous) => !previous)} />
+                <h1 className="m-0 text-2xl font-bold tracking-tight sm:text-3xl">Hola, equipo</h1>
+              </div>
+              <p className="m-0 text-slate-600">Tu prevención, simple y bajo control.</p>
+            </div>
+            {session}
+          </header>
+          {sections.includes(shortcut.section) && (
+            <a href={`#${shortcut.section}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+              <span aria-hidden="true" className={`pi ${shortcut.icon}`} /> {shortcut.label}
+            </a>
+          )}
+          {children}
+        </div>
+      </main>
+    </div>
   )
 }
 
-function AppShell({ children, navigation }: { children: ReactNode; navigation?: ShellNavigation }) {
+function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 lg:flex">
-      {navigation ? <PreveoSidebar key={navigation.userId} {...navigation} /> : null}
-      <main id="inicio" tabIndex={-1} className={`mx-auto w-full min-w-0 px-4 py-8 sm:px-8 ${navigation ? 'max-w-5xl' : 'max-w-md'}`}>
+    <div className="preveo-shell min-h-screen bg-slate-50 font-sans text-slate-900">
+      <main id="inicio" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-md px-4 py-8 sm:px-8">
         <div className="flex flex-col gap-6">
           <h1 className="m-0 flex items-center gap-2 text-3xl font-bold tracking-tight">
-            {!navigation && <span aria-hidden="true" className="pi pi-shield text-blue-700" />}
-            {navigation ? 'Hola, equipo' : 'PREVEO'}
+            <span aria-hidden="true" className="pi pi-shield text-blue-700" /> PREVEO
           </h1>
           {children}
         </div>
@@ -127,7 +149,7 @@ function SignInForm({
 
   return (
     <form aria-labelledby={`${formId}-heading`} onSubmit={handleSubmit} noValidate
-      className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+      className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <h2 id={`${formId}-heading`} className="m-0 text-xl font-semibold">Iniciar sesión</h2>
       <div className="grid min-w-0 gap-1">
         <label htmlFor={`${formId}-email`} className="text-sm font-medium">Correo</label>
@@ -170,16 +192,23 @@ function SessionPanel({
     }
   }
 
+  const confirmed = state.status === 'authenticated'
   return (
-    <section aria-labelledby="session-heading" className="grid gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
-      <h2 id="session-heading" className="m-0 text-lg font-semibold">Sesión iniciada</h2>
+    <section aria-labelledby="session-heading" className={confirmed
+      ? 'flex min-w-0 flex-wrap items-center gap-3'
+      : 'grid gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6'}>
+      <h2 id="session-heading" className={confirmed ? 'sr-only' : 'm-0 text-lg font-semibold'}>Sesión iniciada</h2>
       {state.status === 'resolving-role' ? <SessionStatus>Verificando rol…</SessionStatus> : null}
       {state.status === 'authenticated' ? (
-        <p className="m-0 text-sm text-slate-700">Rol asignado: {APP_ROLE_LABELS[state.role]}</p>
+        <p className="m-0 inline-flex items-center gap-2 text-sm font-medium text-slate-700">
+          <span aria-hidden="true" className="pi pi-user rounded-full bg-blue-50 p-2 text-blue-700" />
+          Rol asignado: {APP_ROLE_LABELS[state.role]}
+        </p>
       ) : null}
       {state.status === 'profile-denied' ? <Message severity="error" text={DENIAL_MESSAGES[state.reason]} /> : null}
       {signOutError ? <Message severity="error" text={signOutError} /> : null}
-      <Button type="button" label="Cerrar sesión" outlined onClick={handleSignOut} disabled={signingOut} className="sm:justify-self-start" />
+      <Button type="button" label="Cerrar sesión" icon="pi pi-sign-out" outlined onClick={handleSignOut}
+        disabled={signingOut} className="min-h-11 shrink-0 sm:justify-self-start" />
     </section>
   )
 }
@@ -193,7 +222,19 @@ function ConfiguredAuthApp({
 }) {
   const [client] = useState(() => createClient(config))
   const { state, signIn, signOut } = useAuthSession(client)
-  const navigation = state.status === 'authenticated' ? {
+  if (state.status !== 'authenticated') {
+    return (
+      <AppShell>
+        {state.status === 'initializing' ? <SessionStatus>Restaurando sesión…</SessionStatus> : null}
+        {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
+        {state.status !== 'initializing' && state.status !== 'signed-out' ? (
+          <SessionPanel state={state} signOut={signOut} />
+        ) : null}
+      </AppShell>
+    )
+  }
+
+  const navigation: ShellNavigation = {
     userId: state.userId,
     role: state.role,
     sections: state.role === 'admin' ? [
@@ -201,36 +242,31 @@ function ConfiguredAuthApp({
       ...(client.assignments ? ['asignaciones'] : []),
       ...(client.inspectionHistory ? ['inspecciones'] : []),
     ] : client.assignments ? ['bandeja'] : [],
-  } : undefined
+  }
 
   return (
-    <AppShell navigation={navigation}>
-      {state.status === 'initializing' ? <SessionStatus>Restaurando sesión…</SessionStatus> : null}
-      {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
-      {state.status !== 'initializing' && state.status !== 'signed-out' ? (
-        <SessionPanel state={state} signOut={signOut} />
-      ) : null}
-      {state.status === 'authenticated' && state.role === 'admin' && client.templates ? (
-        <section id="checklists" aria-label="Biblioteca de checklists" tabIndex={-1}>
-          <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
-        </section>
-      ) : null}
-      {state.status === 'authenticated' && state.role === 'admin' && client.assignments ? (
-        <section id="asignaciones" aria-label="Asignaciones de checklists" tabIndex={-1}>
-          <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
-        </section>
-      ) : null}
-      {state.status === 'authenticated' && state.role === 'admin' && client.inspectionHistory ? (
+    <ConnectedShell key={navigation.userId} {...navigation} session={<SessionPanel state={state} signOut={signOut} />}>
+      {state.role === 'admin' && client.inspectionHistory ? (
         <section id="inspecciones" aria-label="Historial administrativo" tabIndex={-1}>
           <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
         </section>
       ) : null}
-      {state.status === 'authenticated' && state.role === 'worker' && client.assignments ? (
+      {state.role === 'admin' && client.templates ? (
+        <section id="checklists" aria-label="Biblioteca de checklists" tabIndex={-1}>
+          <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
+        </section>
+      ) : null}
+      {state.role === 'admin' && client.assignments ? (
+        <section id="asignaciones" aria-label="Asignaciones de checklists" tabIndex={-1}>
+          <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
+        </section>
+      ) : null}
+      {state.role === 'worker' && client.assignments ? (
         <section id="bandeja" aria-label="Bandeja del trabajador" tabIndex={-1}>
           <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
         </section>
       ) : null}
-    </AppShell>
+    </ConnectedShell>
   )
 }
 
