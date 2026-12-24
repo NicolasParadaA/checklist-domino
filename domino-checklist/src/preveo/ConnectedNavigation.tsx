@@ -38,13 +38,13 @@ export function ConnectedNavigation({
 
   return (
     <nav aria-label="Navegación principal" className="space-y-6">
-      <div className="flex items-center gap-2 px-3 py-4 text-2xl font-bold">
+      <div className="flex items-center gap-2 px-3 py-4 text-2xl font-bold tracking-tight">
         <span aria-hidden="true" className="pi pi-shield text-3xl" /> PREVEO
       </div>
-      <ul className="space-y-1">
+      <ul className="m-0 list-none space-y-1 p-0">
         {entries.map(({ id, label, icon }) => (
           <li key={id}>
-            <a href={`#${id}`} onClick={onNavigate} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-slate-200 hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2">
+            <a href={`#${id}`} onClick={onNavigate} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-white no-underline hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
               <span aria-hidden="true" className={`pi text-xl ${icon}`} /> {label}
             </a>
           </li>
@@ -52,8 +52,8 @@ export function ConnectedNavigation({
       </ul>
       {role === 'admin' ? (
         <div>
-          <p className="px-3 text-xs font-semibold text-slate-300">Próximamente</p>
-          <ul className="mt-2 space-y-1">
+          <p className="m-0 px-3 text-xs font-semibold text-slate-300">Próximamente</p>
+          <ul className="m-0 mt-2 list-none space-y-1 p-0">
             {upcoming.map(([label, icon]) => (
               <li key={label} className="flex items-center gap-3 px-3 py-3 text-sm font-medium text-slate-300">
                 <span aria-hidden="true" className={`pi text-xl ${icon}`} /> {label}

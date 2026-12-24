@@ -3,3 +3,29 @@
 @import 'primereact/resources/themes/lara-light-blue/theme.css';
 @import 'primeicons/primeicons.css';
 @import 'tailwindcss/utilities.css' layer(utilities);
+
+@layer components {
+  .preveo-shell:not(:has(:target)) nav a[href='#inicio'],
+  .preveo-shell:has(#inicio:target) nav a[href='#inicio'],
+  .preveo-shell:has(#checklists:target) nav a[href='#checklists'],
+  .preveo-shell:has(#asignaciones:target) nav a[href='#asignaciones'],
+  .preveo-shell:has(#inspecciones:target, [id^='inspection-attempt-']:target) nav a[href='#inspecciones'],
+  .preveo-shell:has(#bandeja:target) nav a[href='#bandeja'] {
+    background: var(--color-blue-600);
+  }
+
+  .preveo-shell .p-button:not(.p-button-rounded) {
+    border-radius: var(--radius-xl);
+  }
+
+  .preveo-shell .p-button:not(.p-button-text, .p-button-outlined, [class*='p-button-severity-'], .p-button-secondary, .p-button-success, .p-button-info, .p-button-warning, .p-button-help, .p-button-danger) {
+    background: var(--color-blue-700);
+    border-color: var(--color-blue-700);
+    color: white;
+  }
+
+  .preveo-shell .p-button:not(.p-disabled, :disabled, .p-button-text, .p-button-outlined, [class*='p-button-severity-'], .p-button-secondary, .p-button-success, .p-button-info, .p-button-warning, .p-button-help, .p-button-danger):hover {
+    background: var(--color-blue-800);
+    border-color: var(--color-blue-800);
+  }
+}
