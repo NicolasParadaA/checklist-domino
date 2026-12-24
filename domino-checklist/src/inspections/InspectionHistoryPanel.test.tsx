@@ -84,6 +84,29 @@ describe('administrator inspection history', () => {
     expect(list).toHaveBeenLastCalledWith({})
   })
 
+  it('charts the loaded answers by Santiago day and links the displayed recent attempts', async () => {
+    const beforeMidnight = { ...attempt(1), submittedAt: '2026-07-11T03:50:00Z' }
+    const afterMidnight = { ...attempt(2), submittedAt: '2026-07-11T04:10:00Z' }
+    const list = vi.fn<InspectionHistoryClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [afterMidnight, beforeMidnight] })
+      .mockResolvedValueOnce(empty)
+    render(<InspectionHistoryPanel client={{ list }} />)
+    const activity = await screen.findByRole('figure', { name: 'Actividad de inspecciones' })
+    expect(within(activity).getByText('10 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
+    expect(within(activity).getByText('11 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
+    const latest = screen.getByRole('region', { name: 'Últimas inspecciones' })
+    const links = within(latest).getAllByRole('link')
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(
+      [afterMidnight, beforeMidnight].map(({ attemptId }) => `#inspection-attempt-${attemptId}`),
+    )
+    expect(document.querySelector(links[0].getAttribute('href')!)).toBe(screen.getAllByRole('article')[0])
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    await userEvent.click(reset())
+    expect(await screen.findByText('No hay respuestas para graficar.')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Últimas inspecciones' })).queryByRole('link')).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
   it('applies explicit filters, retains historical workers, and resets to an unfiltered read', async () => {
     const unfiltered = { ok: true, data: [attempt(1), attempt(2, retiredWorker)] } as const
     const list = vi.fn<InspectionHistoryClient['list']>()

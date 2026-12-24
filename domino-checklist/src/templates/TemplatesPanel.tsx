@@ -121,14 +121,19 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
   }
 
   return (
-    <section className="flex flex-col gap-4" aria-labelledby="templates-heading">
-      <h2 id="templates-heading" className="m-0 text-2xl font-semibold">Plantillas</h2>
+    <section className="flex flex-col gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6" aria-labelledby="templates-heading">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h2 id="templates-heading" className="m-0 text-2xl font-semibold tracking-tight">Plantillas</h2>
+          <p className="m-0 mt-1 text-sm text-slate-600">Biblioteca de checklists y sus versiones.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" icon="pi pi-plus" label="Nueva plantilla" onClick={() => open(null)} disabled={!editable} />
+          <Button type="button" label="Actualizar lista" outlined onClick={() => void refresh()} disabled={busy} />
+        </div>
+      </div>
       {load === 'loading' && <p role="status">Cargando plantillas…</p>}
       {load === 'error' && <Message severity="error" text="No pudimos cargar las plantillas." />}
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" label="Nueva plantilla" onClick={() => open(null)} disabled={!editable} />
-        <Button type="button" label="Actualizar lista" outlined onClick={() => void refresh()} disabled={busy} />
-      </div>
       {load === 'ready' && versions.length === 0 && <p>No hay plantillas todavía.</p>}
       {versions.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -152,21 +157,26 @@ export function TemplatesPanel({ client }: { client: TemplatesClient }) {
         <p role="status" className="text-sm text-slate-600">No hay checklists que coincidan con los filtros.</p>
       )}
       {matchingVersions.length > 0 && (
-        <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2">
-          {matchingVersions.map((version) => (
-            <li key={version.id} className="min-w-0">
-              <button type="button" disabled={!editable} onClick={() => open(version)} aria-pressed={base?.id === version.id}
-                aria-label={`${version.title} · ${AREAS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
-                className="flex h-full w-full flex-col gap-2 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-left text-slate-900 hover:border-blue-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-pressed:border-blue-600 disabled:opacity-60">
-                <span className="max-w-full text-base font-semibold wrap-anywhere">{version.title}</span>
-                <span className="text-sm text-slate-600">{AREAS[version.area]} · v{version.version}</span>
-                <span className={`rounded-full px-2 py-1 text-xs font-semibold ${version.publishedAt ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
-                  {version.publishedAt ? 'Publicada' : 'Borrador'}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <div aria-hidden="true" className="hidden grid-cols-3 gap-3 rounded-t-lg bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 sm:grid">
+            <span>Nombre</span><span>Área y versión</span><span>Estado</span>
+          </div>
+          <ul className="m-0 list-none divide-y divide-solid divide-slate-200 p-0">
+            {matchingVersions.map((version) => (
+              <li key={version.id} className="min-w-0">
+                <button type="button" disabled={!editable} onClick={() => open(version)} aria-pressed={base?.id === version.id}
+                  aria-label={`${version.title} · ${AREAS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
+                  className="grid min-h-11 w-full cursor-pointer items-center justify-items-start gap-2 border-0 bg-white px-4 py-4 text-left text-slate-900 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-pressed:bg-blue-50 disabled:cursor-default disabled:opacity-60 sm:grid-cols-3 sm:gap-3">
+                  <span className="max-w-full text-base font-semibold wrap-anywhere">{version.title}</span>
+                  <span className="text-sm text-slate-600">{AREAS[version.area]} · v{version.version}</span>
+                  <span className={`rounded-md px-2 py-1 text-xs font-semibold ${version.publishedAt ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
+                    {version.publishedAt ? 'Publicada' : 'Borrador'}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {notice && <Message severity={notice.severity} text={notice.text} />}
       {form && (
