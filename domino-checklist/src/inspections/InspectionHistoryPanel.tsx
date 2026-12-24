@@ -5,6 +5,8 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import { AREA_LABELS } from '../assignments/assignmentsClient'
 import { TEMPLATE_AREAS } from '../templates/templatesClient'
 import { formatSantiagoDateTime, historyDateBounds } from './historyCalendar'
+import { InspectionOverview } from './InspectionOverview'
+import { inspectionAttemptAnchor } from './inspectionHistoryNavigation'
 import type {
   InspectionHistoryAttempt, InspectionHistoryClient, InspectionHistoryFilter, InspectionHistoryResult,
 } from './inspectionHistoryClient'
@@ -36,23 +38,24 @@ function HistorySummary({ attempts }: { attempts: readonly InspectionHistoryAtte
   }
   const evaluated = compliant + nonCompliant
   const metrics = [
-    ['Intentos', attempts.length],
-    ['Respuestas conformes', compliant],
-    ['Respuestas no conformes', nonCompliant],
-    ['Conformidad de respuestas', evaluated ? percent.format(compliant / evaluated) : 'Sin respuestas evaluadas'],
-  ] as const
+    { label: 'Conformidad de respuestas', value: evaluated ? percent.format(compliant / evaluated) : 'Sin respuestas evaluadas', icon: 'pi-check-circle', surface: 'bg-green-50', accent: 'text-green-800' },
+    { label: 'Intentos', value: attempts.length, icon: 'pi-clipboard', surface: 'bg-blue-50', accent: 'text-blue-800' },
+    { label: 'Respuestas no conformes', value: nonCompliant, icon: 'pi-exclamation-triangle', surface: 'bg-amber-50', accent: 'text-amber-800' },
+    { label: 'Respuestas conformes', value: compliant, icon: 'pi-check-square', surface: 'bg-violet-50', accent: 'text-violet-800' },
+  ]
   return (
-    <section aria-label="Resumen del historial" className="rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
-      <h3 className="m-0 text-lg font-semibold">Resumen del historial</h3>
-      <p className="mt-1 text-sm text-slate-600">Calculado sobre los resultados mostrados, no sobre el total de asignaciones.</p>
-      <dl className="m-0 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map(([label, value]) => (
-          <div key={label} className="min-w-0 rounded-xl bg-slate-100 p-3">
-            <dt className="text-sm font-medium text-slate-700">{label}</dt>
-            <dd className="m-0 mt-1 text-lg font-bold text-slate-950">{value}</dd>
+    <section aria-label="Resumen del historial" className="space-y-3">
+      <dl className="m-0 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {metrics.map(({ label, value, icon, surface, accent }) => (
+          <div key={label} className={`flex min-w-0 flex-col gap-3 rounded-xl p-4 ${surface}`}>
+            <dt className="flex items-start gap-3 text-sm font-semibold text-slate-900">
+              <span aria-hidden="true" className={`pi ${icon} text-xl ${accent}`} />{label}
+            </dt>
+            <dd className={`m-0 font-bold text-slate-950 tabular-nums ${typeof value === 'string' && !evaluated ? 'text-base' : 'text-3xl'}`}>{value}</dd>
           </div>
         ))}
       </dl>
+      <p className="m-0 text-sm text-slate-600">Calculado sobre los resultados mostrados, no sobre el total de asignaciones.</p>
     </section>
   )
 }
@@ -122,9 +125,16 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
 
   return (
     <section aria-labelledby="inspection-history-heading" className="grid gap-4 text-slate-900">
-      <h2 id="inspection-history-heading" className="m-0 text-2xl font-semibold">Historial de inspecciones</h2>
+      <h2 id="inspection-history-heading" className="sr-only">Historial de inspecciones</h2>
+      {result?.ok && (
+        <>
+          <HistorySummary attempts={result.data} />
+          <InspectionOverview attempts={result.data} />
+        </>
+      )}
       <form aria-label="Filtros del historial" onSubmit={apply}
-        className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 sm:p-6">
+        className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <h3 className="m-0 text-lg font-semibold">Filtros del historial</h3>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid min-w-0 content-start gap-1">
             <label htmlFor={`${filterId}-area`} className="text-sm font-medium">Área</label>
@@ -167,12 +177,12 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
             <Message severity="error" text="No se pudo cargar el historial." />
             <Button type="button" label="Reintentar" className="justify-self-start" onClick={() => setQuery({ filter: query.filter })} />
           </div>)}
-      {result?.ok && <HistorySummary attempts={result.data} />}
       {result?.ok && result.data.length === 0 && (
         <p role="status">No hay inspecciones para los filtros seleccionados.</p>
       )}
       {result?.ok && result.data.map((attempt) => (
-        <article key={attempt.attemptId} className="grid min-w-0 gap-2 rounded-2xl border border-solid border-slate-200 bg-white p-4 wrap-anywhere sm:p-6">
+        <article key={attempt.attemptId} id={inspectionAttemptAnchor(attempt.attemptId)} tabIndex={-1}
+          className="grid min-w-0 gap-2 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm wrap-anywhere sm:p-6">
           <h3 className="m-0 text-lg font-semibold">
             {attempt.title} · {AREA_LABELS[attempt.area]} · intento {attempt.attemptNo}
           </h3>

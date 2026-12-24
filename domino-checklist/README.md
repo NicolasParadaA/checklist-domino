@@ -10,7 +10,10 @@ plantillas, asignaciones ni inspecciones guardadas.
 | Trabajador | Abrir su bandeja, completar un checklist asignado y comprobar el estado de un envío. |
 
 No hay registro público. La navegación muestra las secciones disponibles una vez
-confirmado el rol; los permisos sobre los datos siguen en Supabase.
+confirmado el rol; los permisos sobre los datos siguen en Supabase. En pantallas anchas
+usa la barra lateral azul de PREVEO; en el teléfono se abre con **Menú PREVEO**.
+La [referencia visual original](../design/preveo-original/) es un material de diseño
+con datos ficticios, separado de la navegación y los datos de la app.
 
 ## Variables gestionadas por el propietario
 
@@ -122,8 +125,11 @@ respuestas y observaciones originales. Podés filtrar por área, trabajador y ra
 civiles de Santiago. La fecha **Hasta** incluye todo el día indicado.
 
 El resumen usa los mismos resultados cargados: número de intentos y respuestas conformes
-sobre el total de respuestas evaluadas. No mide cuántas asignaciones se completaron ni
-calcula cumplimiento por sucursal. Si no hay respuestas evaluadas, no se muestra un porcentaje.
+sobre el total de respuestas evaluadas. El gráfico agrupa las respuestas por fecha civil
+de Santiago y muestra hasta los siete días con actividad más recientes de la consulta.
+**Últimas inspecciones** lleva al detalle ya cargado, sin otra consulta. El resumen no mide
+cuántas asignaciones se completaron ni calcula cumplimiento por sucursal. Si no hay
+respuestas evaluadas, no se muestra un porcentaje ni un gráfico.
 
 En un proyecto nuevo, el envío y el historial requieren las migraciones
 [004](supabase/migrations/202612090004_inspection_attempts.sql),
