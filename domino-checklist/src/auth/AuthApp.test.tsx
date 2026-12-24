@@ -6,7 +6,7 @@ import type { InspectionHistoryClient, InspectionHistoryResult } from '../inspec
 import type { SupabaseConfigResult } from '../lib/supabaseConfig'
 import { createFakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
-import { SIGN_IN_ERROR_INVALID_CREDENTIALS } from './authClient'
+import { SIGN_IN_ERROR_INVALID_CREDENTIALS, type SignOutResult } from './authClient'
 
 const configured: SupabaseConfigResult = {
   status: 'configured',
@@ -234,6 +234,27 @@ describe('AuthApp fail-closed role handling', () => {
 })
 
 describe('AuthApp session lifecycle', () => {
+  it('keeps an in-flight sign-out locked and displays its result when the same user resolves a role', async () => {
+    const fake = createFakeAuthClient({ initialSessionUser: { id: 'user-a' }, manualProfiles: true })
+    let finishSignOut!: (result: SignOutResult) => void
+    const pendingSignOut = new Promise<SignOutResult>((resolve) => { finishSignOut = resolve })
+    fake.signOut = vi.fn(() => pendingSignOut)
+    renderApp(configured, fake)
+    const user = userEvent.setup()
+    const signOut = () => screen.getByRole('button', { name: 'Cerrar sesión' })
+
+    await user.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    expect(signOut()).toBeDisabled()
+    await act(() => fake.completeProfileRequest(0, { status: 'resolved', role: 'admin' }))
+    expect(screen.getByRole('heading', { name: 'Hola, equipo' })).toBeInTheDocument()
+    expect(signOut()).toBeDisabled()
+    expect(fake.signOut).toHaveBeenCalledTimes(1)
+
+    await act(() => finishSignOut({ ok: false }))
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo cerrar sesión. Inténtalo de nuevo.')
+    expect(signOut()).toBeEnabled()
+  })
+
   it('removes both admin panels on sign-out and keeps them absent after worker sign-in', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
