@@ -1,0 +1,8 @@
+{
+  "title": "PREVEO · Referencia original",
+  "brief": "Reconstrucción visual de la demo 6ae8f04: barra azul, cabecera de inicio, indicadores pastel y panel doble. Datos de prueba únicamente; ningún control de ejemplo representa una función de la app conectada.",
+  "feature": "odd/tasks/preveo-visual-restoration.md",
+  "artboards": [
+    { "file": "01-panel.html", "title": "Panel original · adaptable", "tradeoff": "Prioriza la fidelidad al panel de referencia; no simula persistencia ni los controles no disponibles.", "width": 1440, "height": 900 }
+  ]
+}
