@@ -49,7 +49,7 @@ export type AuthAppProps = {
   createAuthClient?: CreateAuthClient
 }
 
-type ShellNavigation = { userId: string; role: AppRole; sections: readonly string[] }
+type ShellNavigation = { role: AppRole; sections: readonly string[] }
 
 function ConnectedShell({ children, session, role, sections }: ShellNavigation & {
   children: ReactNode
@@ -170,28 +170,12 @@ function SignInForm({
   )
 }
 
-function SessionPanel({
-  state,
-  signOut,
-}: {
+function SessionPanel({ state, signOutError, signingOut, onSignOut }: {
   state: ActiveSessionState
-  signOut: () => Promise<SignOutResult>
+  signOutError: string | null
+  signingOut: boolean
+  onSignOut: () => void
 }) {
-  const [signOutError, setSignOutError] = useState<string | null>(null)
-  const [signingOut, setSigningOut] = useState(false)
-
-  async function handleSignOut() {
-    if (signingOut) return
-
-    setSigningOut(true)
-    setSignOutError(null)
-    const result = await signOut()
-    if (!result.ok) {
-      setSignOutError(SIGN_OUT_ERROR)
-      setSigningOut(false)
-    }
-  }
-
   const confirmed = state.status === 'authenticated'
   return (
     <section aria-labelledby="session-heading" className={confirmed
@@ -207,35 +191,38 @@ function SessionPanel({
       ) : null}
       {state.status === 'profile-denied' ? <Message severity="error" text={DENIAL_MESSAGES[state.reason]} /> : null}
       {signOutError ? <Message severity="error" text={signOutError} /> : null}
-      <Button type="button" label="Cerrar sesión" icon="pi pi-sign-out" outlined onClick={handleSignOut}
+      <Button type="button" label="Cerrar sesión" icon="pi pi-sign-out" outlined onClick={onSignOut}
         disabled={signingOut} className="min-h-11 shrink-0 sm:justify-self-start" />
     </section>
   )
 }
 
-function ConfiguredAuthApp({
-  config,
-  createClient,
-}: {
-  config: SupabaseConfig
-  createClient: CreateAuthClient
+function ActiveSessionShell({ state, client, signOut }: {
+  state: ActiveSessionState
+  client: AuthClient
+  signOut: () => Promise<SignOutResult>
 }) {
-  const [client] = useState(() => createClient(config))
-  const { state, signIn, signOut } = useAuthSession(client)
-  if (state.status !== 'authenticated') {
-    return (
-      <AppShell>
-        {state.status === 'initializing' ? <SessionStatus>Restaurando sesión…</SessionStatus> : null}
-        {state.status === 'signed-out' ? <SignInForm signIn={signIn} /> : null}
-        {state.status !== 'initializing' && state.status !== 'signed-out' ? (
-          <SessionPanel state={state} signOut={signOut} />
-        ) : null}
-      </AppShell>
-    )
+  // Moving the session controls into the authenticated header must not reset
+  // a sign-out already in flight for the same user.
+  const [signOutError, setSignOutError] = useState<string | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+
+  async function handleSignOut() {
+    if (signingOut) return
+
+    setSigningOut(true)
+    setSignOutError(null)
+    const result = await signOut()
+    if (!result.ok) {
+      setSignOutError(SIGN_OUT_ERROR)
+      setSigningOut(false)
+    }
   }
 
+  const session = <SessionPanel state={state} signOutError={signOutError} signingOut={signingOut} onSignOut={handleSignOut} />
+  if (state.status !== 'authenticated') return <AppShell>{session}</AppShell>
+
   const navigation: ShellNavigation = {
-    userId: state.userId,
     role: state.role,
     sections: state.role === 'admin' ? [
       ...(client.templates ? ['checklists'] : []),
@@ -245,7 +232,7 @@ function ConfiguredAuthApp({
   }
 
   return (
-    <ConnectedShell key={navigation.userId} {...navigation} session={<SessionPanel state={state} signOut={signOut} />}>
+    <ConnectedShell {...navigation} session={session}>
       {state.role === 'admin' && client.inspectionHistory ? (
         <section id="inspecciones" aria-label="Historial administrativo" tabIndex={-1}>
           <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
@@ -268,6 +255,15 @@ function ConfiguredAuthApp({
       ) : null}
     </ConnectedShell>
   )
+}
+
+function ConfiguredAuthApp({ config, createClient }: { config: SupabaseConfig; createClient: CreateAuthClient }) {
+  const [client] = useState(() => createClient(config))
+  const { state, signIn, signOut } = useAuthSession(client)
+
+  if (state.status === 'initializing') return <AppShell><SessionStatus>Restaurando sesión…</SessionStatus></AppShell>
+  if (state.status === 'signed-out') return <AppShell><SignInForm signIn={signIn} /></AppShell>
+  return <ActiveSessionShell key={state.userId} state={state} client={client} signOut={signOut} />
 }
 
 export function AuthApp({
