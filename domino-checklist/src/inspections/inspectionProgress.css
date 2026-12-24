@@ -1,0 +1,13 @@
+@layer components {
+  .inspection-progress::-webkit-progress-bar {
+    background: var(--color-slate-200);
+  }
+
+  .inspection-progress::-webkit-progress-value {
+    background: var(--color-blue-600);
+  }
+
+  .inspection-progress::-moz-progress-bar {
+    background: var(--color-blue-600);
+  }
+}

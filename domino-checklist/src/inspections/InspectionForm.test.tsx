@@ -36,6 +36,22 @@ it('labels unsupported checklist features as inert mockups without actionable co
   expect(within(mockups).queryAllByRole('textbox')).toHaveLength(0)
 })
 
+it('shows completed items without counting a nonconforming answer with a blank observation', async () => {
+  const { onSubmit, user } = renderForm()
+  const progress = screen.getByRole('progressbar', { name: 'Avance de la inspección' })
+  expect(progress).toHaveAttribute('value', '0')
+  expect(progress).toHaveAttribute('max', '2')
+  await choose(user, 'Extintor', 'Conforme')
+  await choose(user, 'Señalización', 'No conforme')
+  expect(progress).toHaveAttribute('value', '1')
+  expect(progress).toHaveAttribute('aria-valuetext', '1 de 2 puntos completos')
+  await user.type(observationOf('Señalización'), 'Falta señal')
+  expect(progress).toHaveAttribute('value', '2')
+  await user.clear(observationOf('Señalización'))
+  expect(progress).toHaveAttribute('value', '1')
+  expect(onSubmit).not.toHaveBeenCalled()
+})
+
 it('asks for one named required answer per item, in pinned order, with no default answer', () => {
   renderForm()
 

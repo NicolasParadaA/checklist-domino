@@ -102,7 +102,7 @@ sus políticas RLS y los RPC `checklist_assignment_create` y
 ### Enviar una inspección
 
 1. En **Mi bandeja**, elegí **Abrir**. Se muestra la versión asignada, incluso si la fila está **Vencida**.
-2. Respondé todos los puntos, agregá una observación para cada **No conforme** y elegí **Enviar inspección**.
+2. Respondé todos los puntos, agregá una observación para cada **No conforme** y elegí **Enviar inspección**. La barra de avance cuenta los puntos completos, incluidas las observaciones obligatorias; no indica que el envío se haya guardado.
 3. Cuando el servidor confirma el envío, el detalle queda en **Enviada** y la bandeja se actualiza sin cerrarlo. La fecha y hora se muestran cuando la lectura devuelve el momento registrado por el servidor.
 
 El servidor guarda un solo intento válido por asignación. Si el resultado es incierto,
