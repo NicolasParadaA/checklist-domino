@@ -1,5 +1,7 @@
+import { Button } from 'primereact/button'
 import { useId, useState, type FormEvent } from 'react'
 import type { InspectionAnswer, InspectionAnswerResult } from './inspectionsClient'
+import './inspectionProgress.css'
 
 /** Product labels: the text, never the colour alone, identifies the answer. */
 const RESULT_LABELS: Record<InspectionAnswerResult, string> = {
@@ -88,9 +90,23 @@ export function InspectionForm({
     onSubmit(answers)
   }
 
+  const completed = items.reduce((count, _, index) => {
+    const { result, observation } = draftOf(drafts, index)
+    return count + Number(result === 'conforme' || (result === 'no_conforme' && !isBlank(observation)))
+  }, 0)
+  const progressText = `${completed} de ${items.length} puntos completos`
+  const percent = items.length ? Math.floor(completed / items.length * 100) : 0
+
   return (
     <form className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4" noValidate onSubmit={submit}>
-      <p className="text-sm text-slate-600">
+      <div className="grid gap-2">
+        <div aria-hidden="true" className="flex flex-wrap items-baseline justify-between gap-2 text-sm font-semibold tabular-nums">
+          <span>{progressText}</span><span>{percent}%</span>
+        </div>
+        <progress className="inspection-progress h-3 w-full appearance-none overflow-hidden rounded-full border-0 bg-slate-200" aria-label="Avance de la inspección" aria-valuetext={progressText}
+          value={completed} max={items.length || 1} />
+      </div>
+      <p className="m-0 text-sm text-slate-600">
         Marca una opción en cada ítem. Si eliges «No conforme», describe el hallazgo.
       </p>
       {items.map((item, index) => {
@@ -126,7 +142,7 @@ export function InspectionForm({
                     checked={draft.result === result}
                     disabled={disabled}
                     onChange={() => change(index, { result })}
-                    className={`size-4 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 ${result === 'conforme' ? 'accent-green-700' : 'accent-red-700'}`}
+                    className={`size-4 shrink-0 scroll-mb-24 focus-visible:outline-2 focus-visible:outline-offset-2 sm:scroll-mb-0 ${result === 'conforme' ? 'accent-green-700' : 'accent-red-700'}`}
                   />
                   {RESULT_LABELS[result]}
                 </label>
@@ -139,7 +155,7 @@ export function InspectionForm({
             </div>
             <textarea
               id={observationId}
-              className="mt-1 min-h-20 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:bg-slate-100"
+              className="mt-1 min-h-20 w-full resize-y scroll-mb-24 rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:bg-slate-100 sm:scroll-mb-0"
               rows={2}
               disabled={disabled}
               value={draft.observation}
@@ -161,13 +177,9 @@ export function InspectionForm({
           <li>Borrador y Seguir después</li>
         </ul>
       </section>
-      <button
-        type="submit"
-        disabled={disabled}
-        className="min-h-12 w-full rounded-lg bg-blue-800 px-5 py-3 text-base font-semibold text-white hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:self-end"
-      >
-        Enviar inspección
-      </button>
+      <footer className="sticky bottom-0 z-0 grid gap-2 rounded-t-xl border border-solid border-slate-200 bg-white p-3 shadow-sm sm:static sm:justify-end sm:rounded-xl">
+        <Button type="submit" icon="pi pi-check" label="Enviar inspección" disabled={disabled} className="min-h-12 w-full sm:w-auto" />
+      </footer>
     </form>
   )
 }
