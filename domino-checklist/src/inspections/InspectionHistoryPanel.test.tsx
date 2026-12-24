@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { historyDateBounds } from './historyCalendar'
 import { InspectionHistoryPanel } from './InspectionHistoryPanel'
@@ -32,12 +33,20 @@ function setDates(from: string, to: string) {
 const apply = () => screen.getByRole('button', { name: 'Aplicar filtros' })
 const reset = () => screen.getByRole('button', { name: 'Restablecer' })
 
+function renderPanel(client: InspectionHistoryClient, path = '/') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <InspectionHistoryPanel client={client} />
+    </MemoryRouter>,
+  )
+}
+
 describe('administrator inspection history', () => {
   it('keeps both same-assignment snapshots in order and displays Santiago time and original details', async () => {
     const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({
       ok: true, data: [attempt(2), attempt(1)],
     })
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     const articles = await screen.findAllByRole('article')
     expect(articles).toHaveLength(2)
     const second = within(articles[0])
@@ -62,7 +71,7 @@ describe('administrator inspection history', () => {
       .mockResolvedValueOnce({ ok: true, data: [other] })
       .mockResolvedValueOnce(empty)
     const user = userEvent.setup()
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     const summary = await screen.findByRole('region', { name: 'Resumen del historial' })
     const value = (label: string) => within(summary).getByText(label, { selector: 'dt' }).nextElementSibling
     expect(value('Intentos')).toHaveTextContent(/^2$/)
@@ -90,16 +99,20 @@ describe('administrator inspection history', () => {
     const list = vi.fn<InspectionHistoryClient['list']>()
       .mockResolvedValueOnce({ ok: true, data: [afterMidnight, beforeMidnight] })
       .mockResolvedValueOnce(empty)
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     const activity = await screen.findByRole('figure', { name: 'Actividad de inspecciones' })
     expect(within(activity).getByText('10 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
     expect(within(activity).getByText('11 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
     const latest = screen.getByRole('region', { name: 'Últimas inspecciones' })
     const links = within(latest).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      [afterMidnight, beforeMidnight].map(({ attemptId }) => `#inspection-attempt-${attemptId}`),
+      [afterMidnight, beforeMidnight].map(({ attemptId }) => `/inspecciones#inspection-attempt-${attemptId}`),
     )
-    expect(document.querySelector(links[0].getAttribute('href')!)).toBe(screen.getAllByRole('article')[0])
+    expect(links[0]).toHaveAttribute('href', `/inspecciones#inspection-attempt-${afterMidnight.attemptId}`)
+    const articles = screen.getAllByRole('article')
+    expect(document.getElementById(`inspection-attempt-${afterMidnight.attemptId}`)).toBe(articles[0])
+    await userEvent.click(links[0])
+    expect(articles[0]).toHaveFocus()
     expect(list).toHaveBeenCalledExactlyOnceWith({})
     await userEvent.click(reset())
     expect(await screen.findByText('No hay respuestas para graficar.')).toBeInTheDocument()
@@ -107,12 +120,19 @@ describe('administrator inspection history', () => {
     expect(list).toHaveBeenCalledTimes(2)
   })
 
+  it('focuses the requested attempt after opening its inspection deep link', async () => {
+    const target = attempt(1)
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({ ok: true, data: [attempt(2), target] })
+    renderPanel({ list }, `/inspecciones#inspection-attempt-${target.attemptId}`)
+    await waitFor(() => expect(document.getElementById(`inspection-attempt-${target.attemptId}`)).toHaveFocus())
+  })
+
   it('applies explicit filters, retains historical workers, and resets to an unfiltered read', async () => {
     const unfiltered = { ok: true, data: [attempt(1), attempt(2, retiredWorker)] } as const
     const list = vi.fn<InspectionHistoryClient['list']>()
       .mockResolvedValueOnce(unfiltered).mockResolvedValueOnce(empty).mockResolvedValueOnce(unfiltered)
     const user = userEvent.setup()
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     expect(await screen.findAllByRole('article')).toHaveLength(2)
     const checkDefaultLabels = () => {
       expect(screen.getByLabelText('Área')).toHaveDisplayValue('Todas las áreas')
@@ -148,7 +168,7 @@ describe('administrator inspection history', () => {
   ])('queries the entire inclusive Santiago day %s across the clock change', async (day, from, to) => {
     const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue(empty)
     const user = userEvent.setup()
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     await screen.findByText(noResults)
     setDates(day, day)
     await user.click(apply())
@@ -161,7 +181,7 @@ describe('administrator inspection history', () => {
     let finish!: (value: InspectionHistoryResult) => void
     const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
     const user = userEvent.setup()
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     expect(screen.getByRole('status')).toHaveTextContent('Cargando historial')
     expect(apply()).toBeDisabled()
     await act(async () => { finish(empty) })
@@ -179,7 +199,7 @@ describe('administrator inspection history', () => {
       .mockRejectedValueOnce(new Error('private failure'))
       .mockResolvedValueOnce(empty)
     const user = userEvent.setup()
-    render(<InspectionHistoryPanel client={{ list }} />)
+    renderPanel({ list })
     expect(await screen.findByRole('article')).toBeInTheDocument()
     change('Trabajador', worker)
     await user.click(apply())

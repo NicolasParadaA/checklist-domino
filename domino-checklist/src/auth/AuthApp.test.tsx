@@ -1,5 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { InspectionsClient } from '../inspections/inspectionsClient'
 import type { InspectionHistoryClient, InspectionHistoryResult } from '../inspections/inspectionHistoryClient'
@@ -16,17 +17,18 @@ const configured: SupabaseConfigResult = {
   },
 }
 
-function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClient()) {
+function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClient(), path = '/') {
   const createAuthClient = vi.fn(() => fake)
-  render(<AuthApp configResult={configResult} createAuthClient={createAuthClient} />)
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <AuthApp configResult={configResult} createAuthClient={createAuthClient} />
+    </MemoryRouter>,
+  )
   return { fake, createAuthClient }
 }
 
-function expectSectionLink(name: string, href: string, target: HTMLElement) {
-  const link = screen.getByRole('link', { name })
-  expect(link).toHaveAttribute('href', href)
-  const fragment = new URL((link as HTMLAnchorElement).href).hash.slice(1)
-  expect(document.getElementById(fragment)).toBe(target)
+function expectSectionLink(name: string, href: string) {
+  expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
 }
 
 async function submitCredentials(email: string, password: string) {
@@ -73,7 +75,7 @@ describe('AuthApp sign-in and role view', () => {
 
   it('never displays an administrator history response after switching to a worker', async () => {
     const fake = createFakeAuthClient({
-      initialSessionUser: { id: 'user-b' },
+      initialSessionUser: { id: 'user-a' },
       profileResponses: {
         'user-a': { status: 'resolved', role: 'admin' },
         'user-b': { status: 'resolved', role: 'worker' },
@@ -81,17 +83,12 @@ describe('AuthApp sign-in and role view', () => {
     })
     let finish!: (result: InspectionHistoryResult) => void
     const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
-    renderApp(configured, Object.assign(fake, { inspectionHistory: { list } }))
+    renderApp(configured, Object.assign(fake, { inspectionHistory: { list } }), '/inspecciones')
     const heading = { name: 'Historial de inspecciones' }
-    await screen.findByText('Rol asignado: Trabajador')
-    expect(screen.queryByRole('heading', heading)).not.toBeInTheDocument()
-    expect(list).not.toHaveBeenCalled()
-
-    act(() => fake.emitSession({ id: 'user-a' }))
     const history = await screen.findByRole('heading', heading)
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
     expect(historyRegion).toContainElement(history)
-    expectSectionLink(heading.name, '#inspecciones', historyRegion)
+    expectSectionLink('Historial de inspecciones', '/inspecciones')
     expect(list).toHaveBeenCalledExactlyOnceWith({})
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
@@ -125,9 +122,10 @@ describe('AuthApp sign-in and role view', () => {
       saveDraft: vi.fn(),
       publish: vi.fn(),
     }
-    renderApp(configured, Object.assign(fake, { templates }))
+    renderApp(configured, Object.assign(fake, { templates }), '/checklists')
     expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
     expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
 
     act(() => fake.emitSession({ id: 'user-b' }))
     expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
@@ -185,6 +183,116 @@ describe('AuthApp sign-in and role view', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(SIGN_IN_ERROR_INVALID_CREDENTIALS)
     expect(screen.getByRole('button', { name: 'Ingresar' })).toBeInTheDocument()
     expect(fake.calls.signIn).toHaveLength(1)
+  })
+})
+
+describe('AuthApp section routes', () => {
+  it('renders one administrator section per route and renders only the active panel', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    const templates = {
+      list: vi.fn(async () => ({ ok: true as const, data: [] })),
+      saveDraft: vi.fn(),
+      publish: vi.fn(),
+    }
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
+    renderApp(configured, Object.assign(fake, { templates, assignments, inspectionHistory: { list: historyList } }))
+
+    await screen.findByRole('region', { name: 'Resumen del historial' })
+    expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(templates.list).not.toHaveBeenCalled()
+    expect(assignments.listPublished).not.toHaveBeenCalled()
+    expect(historyList).toHaveBeenCalledExactlyOnceWith({})
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: 'Checklists' }))
+    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    expect(screen.getByRole('main')).toHaveFocus()
+    expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
+    expect(templates.list).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('link', { name: 'Asignaciones' }))
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('link', { name: 'Historial de inspecciones' }))
+    expect(await screen.findByRole('heading', { name: 'Historial de inspecciones' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Historial de inspecciones' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(historyList).toHaveBeenCalledTimes(2)
+  })
+
+  it('preserves an administrator deep link through sign-in and redirects workers away from it', async () => {
+    const fake = createFakeAuthClient({
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+      onSignIn: (client) => client.emitSession({ id: 'user-a' }),
+    })
+    const templates = {
+      list: vi.fn(async () => ({ ok: true as const, data: [] })),
+      saveDraft: vi.fn(),
+      publish: vi.fn(),
+    }
+    renderApp(configured, Object.assign(fake, { templates }), '/checklists')
+    expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
+
+    await submitCredentials('admin@example.test', 'secret')
+    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('redirects a worker from an administrator route without reading its data', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-b' },
+      profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
+    })
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
+    renderApp(configured, Object.assign(fake, { assignments, inspectionHistory: { list: historyList } }), '/inspecciones')
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('heading', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
+    expect(historyList).not.toHaveBeenCalled()
+    expect(assignments.listMine).toHaveBeenCalledTimes(1)
+  })
+
+  it('redirects an administrator from the worker inbox to the inspection home', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
+    renderApp(configured, Object.assign(fake, { assignments, inspectionHistory: { list: historyList } }), '/bandeja')
+
+    expect(await screen.findByRole('region', { name: 'Resumen del historial' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
+    expect(assignments.listMine).not.toHaveBeenCalled()
+    expect(historyList).toHaveBeenCalledExactlyOnceWith({})
   })
 })
 
@@ -255,7 +363,7 @@ describe('AuthApp session lifecycle', () => {
     expect(signOut()).toBeEnabled()
   })
 
-  it('removes both admin panels on sign-out and keeps them absent after worker sign-in', async () => {
+  it('isolates administrator routes, closes the mobile menu, and removes panels on sign-out', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
       profileResponses: {
@@ -276,34 +384,46 @@ describe('AuthApp session lifecycle', () => {
       create: vi.fn(),
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
-    renderApp(configured, Object.assign(fake, { templates, assignments }))
+    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
+    renderApp(configured, Object.assign(fake, { templates, assignments, inspectionHistory: { list: historyList } }), '/checklists')
 
     const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
-    const assignmentsHeading = screen.getByRole('heading', { name: 'Asignar checklist' })
     const templatesRegion = screen.getByRole('region', { name: 'Biblioteca de checklists' })
-    const assignmentsRegion = screen.getByRole('region', { name: 'Asignaciones de checklists' })
     expect(templatesRegion).toContainElement(templatesHeading)
-    expect(assignmentsRegion).toContainElement(assignmentsHeading)
-    expectSectionLink('Inicio', '#inicio', screen.getByRole('main'))
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Historial administrativo' })).not.toBeInTheDocument()
+    expect(assignments.listPublished).not.toHaveBeenCalled()
+    expect(historyList).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
     const greeting = screen.getByRole('heading', { name: 'Hola, equipo' })
     const header = greeting.closest('header')
     expect(header).toContainElement(screen.getByText('Tu prevención, simple y bajo control.'))
     expect(header).toContainElement(screen.getByRole('button', { name: 'Menú PREVEO' }))
     expect(header).toContainElement(screen.getByRole('button', { name: 'Cerrar sesión' }))
-    expectSectionLink('Crear asignación', '#asignaciones', assignmentsRegion)
-    expectSectionLink('Checklists', '#checklists', templatesRegion)
-    expectSectionLink('Asignaciones', '#asignaciones', assignmentsRegion)
-    expect(screen.queryByRole('link', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
+    expectSectionLink('Inicio', '/')
+    expectSectionLink('Checklists', '/checklists')
+    expectSectionLink('Asignaciones', '/asignaciones')
+    expectSectionLink('Historial de inspecciones', '/inspecciones')
+    expectSectionLink('Crear asignación', '/asignaciones')
     expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
-    expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
 
     const user = userEvent.setup()
     const menu = screen.getByRole('button', { name: 'Menú PREVEO' })
     expect(menu).toHaveAttribute('aria-expanded', 'false')
     await user.click(menu)
     expect(menu).toHaveAttribute('aria-expanded', 'true')
-    await user.click(screen.getByRole('link', { name: 'Checklists' }))
+    await user.click(screen.getByRole('link', { name: 'Asignaciones' }))
     expect(menu).toHaveAttribute('aria-expanded', 'false')
+    const assignmentsHeading = await screen.findByRole('heading', { name: 'Asignar checklist' })
+    const assignmentsRegion = screen.getByRole('region', { name: 'Asignaciones de checklists' })
+    expect(assignmentsRegion).toContainElement(assignmentsHeading)
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('link', { name: 'Crear asignación' })).not.toBeInTheDocument()
+    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+    expect(assignments.listWorkers).toHaveBeenCalledTimes(1)
+    expect(historyList).not.toHaveBeenCalled()
+
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Navegación principal' })).not.toBeInTheDocument()
@@ -315,13 +435,16 @@ describe('AuthApp session lifecycle', () => {
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     const inboxRegion = screen.getByRole('region', { name: 'Bandeja del trabajador' })
     expect(inboxRegion).toContainElement(inboxHeading)
-    expectSectionLink('Mi bandeja', '#bandeja', inboxRegion)
+    expectSectionLink('Inicio', '/')
+    expectSectionLink('Mi bandeja', '/bandeja')
     expect(screen.queryByRole('link', { name: 'Asignaciones' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Checklists' })).not.toBeInTheDocument()
     expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
     expect(templates.list).toHaveBeenCalledTimes(1)
     expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+    expect(historyList).not.toHaveBeenCalled()
   })
 
   it('signs out and returns to the sign-in form', async () => {
@@ -415,7 +538,7 @@ describe('AuthApp administrator assignment form', () => {
       create: vi.fn(),
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
-    renderApp(configured, Object.assign(fake, { assignments }))
+    renderApp(configured, Object.assign(fake, { assignments }), '/asignaciones')
     expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
     expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
 

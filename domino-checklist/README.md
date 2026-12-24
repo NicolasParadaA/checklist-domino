@@ -1,8 +1,11 @@
 # PREVEO conectado — Checklist Dominó
 
-La aplicación de la demo usa una sola interfaz, **PREVEO**, en `/`. Los datos operativos
-provienen del proyecto Supabase configurado; la interfaz no mezcla datos de ejemplo con
-plantillas, asignaciones ni inspecciones guardadas.
+La aplicación de la demo usa una sola interfaz, **PREVEO**, con una ruta por sección:
+`/` (inicio), `/checklists`, `/asignaciones` e `/inspecciones` para administración y
+`/bandeja` para el trabajador. Las rutas conservan la sesión y el rol al recargar la
+página; el inicio del trabajador lleva a su bandeja. Los datos operativos provienen del
+proyecto Supabase configurado; la interfaz no mezcla datos de ejemplo con plantillas,
+asignaciones ni inspecciones guardadas.
 
 | Rol | Qué puede hacer |
 | --- | --- |
