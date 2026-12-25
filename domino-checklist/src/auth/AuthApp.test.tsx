@@ -1,5 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { InspectionsClient } from '../inspections/inspectionsClient'
 import type { InspectionHistoryClient, InspectionHistoryResult } from '../inspections/inspectionHistoryClient'
@@ -18,7 +19,11 @@ const configured: SupabaseConfigResult = {
 
 function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClient()) {
   const createAuthClient = vi.fn(() => fake)
-  render(<AuthApp configResult={configResult} createAuthClient={createAuthClient} />)
+  render(
+    <MemoryRouter initialEntries={['/']}>
+      <AuthApp configResult={configResult} createAuthClient={createAuthClient} />
+    </MemoryRouter>,
+  )
   return { fake, createAuthClient }
 }
 
@@ -92,7 +97,7 @@ describe('AuthApp sign-in and role view', () => {
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
     expect(historyRegion).toContainElement(history)
     expectSectionLink(heading.name, '#inspecciones', historyRegion)
-    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    await waitFor(() => expect(list).toHaveBeenCalledExactlyOnceWith({}))
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
     await act(async () => {
