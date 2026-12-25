@@ -1,20 +1,9 @@
-type NavigationEntry = {
-  id: string
-  label: string
-  icon: string
-}
-
-const adminEntries: readonly NavigationEntry[] = [
-  { id: 'inicio', label: 'Inicio', icon: 'pi-home' },
-  { id: 'checklists', label: 'Checklists', icon: 'pi-check-square' },
-  { id: 'asignaciones', label: 'Asignaciones', icon: 'pi-calendar' },
-  { id: 'inspecciones', label: 'Historial de inspecciones', icon: 'pi-list' },
-]
-
-const workerEntries: readonly NavigationEntry[] = [
-  { id: 'inicio', label: 'Inicio', icon: 'pi-home' },
-  { id: 'bandeja', label: 'Mi bandeja', icon: 'pi-inbox' },
-]
+import { NavLink } from 'react-router'
+import {
+  connectedNavigationEntries,
+  SECTION_PATHS,
+  type ConnectedSectionId,
+} from './connectedSections'
 
 const upcoming = [
   ['Hallazgos', 'pi-exclamation-triangle'],
@@ -29,12 +18,10 @@ export function ConnectedNavigation({
   onNavigate,
 }: {
   role: 'admin' | 'worker'
-  availableSections?: readonly string[]
+  availableSections?: readonly ConnectedSectionId[]
   onNavigate?: () => void
 }) {
-  const entries = (role === 'admin' ? adminEntries : workerEntries).filter(({ id }) =>
-    id === 'inicio' || !availableSections || availableSections.includes(id),
-  )
+  const entries = connectedNavigationEntries(role, availableSections)
 
   return (
     <nav aria-label="Navegación principal" className="space-y-6">
@@ -44,9 +31,14 @@ export function ConnectedNavigation({
       <ul className="m-0 list-none space-y-1 p-0">
         {entries.map(({ id, label, icon }) => (
           <li key={id}>
-            <a href={`#${id}`} onClick={onNavigate} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold text-white no-underline hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+            <NavLink
+              end
+              to={SECTION_PATHS[id]}
+              onClick={onNavigate}
+              className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold no-underline hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${isActive ? 'bg-blue-600 text-white' : 'text-white'}`}
+            >
               <span aria-hidden="true" className={`pi text-xl ${icon}`} /> {label}
-            </a>
+            </NavLink>
           </li>
         ))}
       </ul>

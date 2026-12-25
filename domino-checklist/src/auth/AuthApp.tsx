@@ -1,9 +1,11 @@
 import { Button } from 'primereact/button'
 import { InputText } from 'primereact/inputtext'
 import { Message } from 'primereact/message'
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { AssignmentForm } from '../assignments/AssignmentForm'
 import { AssignmentInbox } from '../assignments/AssignmentInbox'
+import { InspectionHome } from '../inspections/InspectionHome'
 import { InspectionHistoryPanel } from '../inspections/InspectionHistoryPanel'
 import {
   SUPABASE_PUBLISHABLE_KEY_VARIABLE,
@@ -13,6 +15,7 @@ import {
   type SupabaseConfigResult,
 } from '../lib/supabaseConfig'
 import { ConnectedNavigation } from '../preveo/ConnectedNavigation'
+import { SECTION_PATHS, type ConnectedSectionId } from '../preveo/connectedSections'
 import { TemplatesPanel } from '../templates/TemplatesPanel'
 import { APP_ROLE_LABELS, type AppRole } from './appRole'
 import {
@@ -49,23 +52,36 @@ export type AuthAppProps = {
   createAuthClient?: CreateAuthClient
 }
 
-type ShellNavigation = { role: AppRole; sections: readonly string[] }
+type ShellNavigation = { role: AppRole; sections: readonly ConnectedSectionId[] }
 
 function ConnectedShell({ children, session, role, sections }: ShellNavigation & {
   children: ReactNode
   session: ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  const shortcut = role === 'admin'
-    ? { section: 'asignaciones', label: 'Crear asignación', icon: 'pi-calendar' }
-    : { section: 'bandeja', label: 'Ir a mi bandeja', icon: 'pi-inbox' }
+  const location = useLocation()
+  const main = useRef<HTMLElement>(null)
+  const previousPathname = useRef(location.pathname)
+  const shortcut = role === 'admin' && sections.includes('asignaciones')
+    ? { path: SECTION_PATHS.asignaciones, label: 'Crear asignación', icon: 'pi-calendar' }
+    : role === 'worker' && sections.includes('bandeja')
+      ? { path: SECTION_PATHS.bandeja, label: 'Ir a mi bandeja', icon: 'pi-inbox' }
+      : null
+
+  useEffect(() => {
+    if (previousPathname.current === location.pathname) return
+    previousPathname.current = location.pathname
+    main.current?.focus({ preventScroll: true })
+    document.documentElement.scrollTop = 0
+    document.body.scrollTop = 0
+  }, [location.pathname])
 
   return (
     <div className="preveo-shell relative min-h-screen bg-slate-50 font-sans text-slate-900 lg:flex">
       <aside id="preveo-navigation" className={`${open ? 'block' : 'hidden'} absolute inset-x-4 top-16 z-10 max-h-3/4 overflow-y-auto rounded-2xl bg-blue-950 p-4 text-white shadow-lg lg:sticky lg:inset-x-auto lg:top-0 lg:flex lg:h-screen lg:max-h-none lg:w-60 lg:shrink-0 lg:flex-col lg:rounded-none lg:shadow-none xl:w-64`}>
         <ConnectedNavigation role={role} availableSections={sections} onNavigate={() => setOpen(false)} />
       </aside>
-      <main id="inicio" tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6 xl:p-8">
+      <main ref={main} tabIndex={-1} className="min-w-0 flex-1 p-4 sm:p-6 xl:p-8">
         <div className="mx-auto w-full max-w-7xl space-y-6">
           <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
             <div className="space-y-1">
@@ -79,10 +95,10 @@ function ConnectedShell({ children, session, role, sections }: ShellNavigation &
             </div>
             {session}
           </header>
-          {sections.includes(shortcut.section) && (
-            <a href={`#${shortcut.section}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
+          {shortcut && location.pathname !== shortcut.path && (
+            <Link to={shortcut.path} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white no-underline hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
               <span aria-hidden="true" className={`pi ${shortcut.icon}`} /> {shortcut.label}
-            </a>
+            </Link>
           )}
           {children}
         </div>
@@ -225,34 +241,58 @@ function ActiveSessionShell({ state, client, signOut }: {
   const navigation: ShellNavigation = {
     role: state.role,
     sections: state.role === 'admin' ? [
-      ...(client.templates ? ['checklists'] : []),
-      ...(client.assignments ? ['asignaciones'] : []),
-      ...(client.inspectionHistory ? ['inspecciones'] : []),
+      ...(client.templates ? ['checklists' as const] : []),
+      ...(client.assignments ? ['asignaciones' as const] : []),
+      ...(client.inspectionHistory ? ['inspecciones' as const] : []),
     ] : client.assignments ? ['bandeja'] : [],
   }
 
   return (
     <ConnectedShell {...navigation} session={session}>
-      {state.role === 'admin' && client.inspectionHistory ? (
-        <section id="inspecciones" aria-label="Historial administrativo" tabIndex={-1}>
-          <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
-        </section>
-      ) : null}
-      {state.role === 'admin' && client.templates ? (
-        <section id="checklists" aria-label="Biblioteca de checklists" tabIndex={-1}>
-          <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
-        </section>
-      ) : null}
-      {state.role === 'admin' && client.assignments ? (
-        <section id="asignaciones" aria-label="Asignaciones de checklists" tabIndex={-1}>
-          <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
-        </section>
-      ) : null}
-      {state.role === 'worker' && client.assignments ? (
-        <section id="bandeja" aria-label="Bandeja del trabajador" tabIndex={-1}>
-          <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
-        </section>
-      ) : null}
+      <Routes>
+        {state.role === 'admin' ? (
+          <>
+            <Route path={SECTION_PATHS.inicio} element={client.inspectionHistory ? (
+              <InspectionHome key={`inspection-home:${state.userId}`} client={client.inspectionHistory} />
+            ) : <></>} />
+            {client.templates ? (
+              <Route path={SECTION_PATHS.checklists} element={
+                <section aria-label="Biblioteca de checklists">
+                  <TemplatesPanel key={`templates:${state.userId}`} client={client.templates} />
+                </section>
+              } />
+            ) : null}
+            {client.assignments ? (
+              <Route path={SECTION_PATHS.asignaciones} element={
+                <section aria-label="Asignaciones de checklists">
+                  <AssignmentForm key={`assignment-form:${state.userId}`} client={client.assignments} />
+                </section>
+              } />
+            ) : null}
+            {client.inspectionHistory ? (
+              <Route path={SECTION_PATHS.inspecciones} element={
+                <section aria-label="Historial administrativo">
+                  <InspectionHistoryPanel key={state.userId} client={client.inspectionHistory} />
+                </section>
+              } />
+            ) : null}
+          </>
+        ) : (
+          <>
+            <Route path={SECTION_PATHS.inicio} element={client.assignments
+              ? <Navigate to={SECTION_PATHS.bandeja} replace />
+              : <></>} />
+            {client.assignments ? (
+              <Route path={SECTION_PATHS.bandeja} element={
+                <section aria-label="Bandeja del trabajador">
+                  <AssignmentInbox key={state.userId} client={client.assignments} inspections={client.inspections} />
+                </section>
+              } />
+            ) : null}
+          </>
+        )}
+        <Route path="*" element={<Navigate to={SECTION_PATHS.inicio} replace />} />
+      </Routes>
     </ConnectedShell>
   )
 }
