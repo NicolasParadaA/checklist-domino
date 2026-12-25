@@ -3,7 +3,7 @@
 La aplicación de la demo usa una sola interfaz, **PREVEO**, con una ruta por sección:
 `/` (inicio), `/checklists`, `/asignaciones` e `/inspecciones` para administración y
 `/bandeja` para el trabajador. Las rutas conservan la sesión y el rol al recargar la
-página; el inicio del trabajador lleva a su bandeja. Los datos operativos provienen del
+página; el inicio del trabajador lleva a su bandeja y su navegación muestra solo **Mi bandeja**. Los datos operativos provienen del
 proyecto Supabase configurado; la interfaz no mezcla datos de ejemplo con plantillas,
 asignaciones ni inspecciones guardadas.
 

@@ -267,10 +267,16 @@ describe('AuthApp section routes', () => {
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
     renderApp(configured, Object.assign(fake, { assignments, inspectionHistory: { list: historyList } }), '/inspecciones')
 
-    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
     expect(historyList).not.toHaveBeenCalled()
+    expect(assignments.listMine).toHaveBeenCalledTimes(1)
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('link', { name: 'Mi bandeja' }))
+    expect(screen.getByRole('heading', { name: 'Mi bandeja' })).toBe(inboxHeading)
     expect(assignments.listMine).toHaveBeenCalledTimes(1)
   })
 
@@ -435,7 +441,7 @@ describe('AuthApp session lifecycle', () => {
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     const inboxRegion = screen.getByRole('region', { name: 'Bandeja del trabajador' })
     expect(inboxRegion).toContainElement(inboxHeading)
-    expectSectionLink('Inicio', '/')
+    expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument()
     expectSectionLink('Mi bandeja', '/bandeja')
     expect(screen.queryByRole('link', { name: 'Asignaciones' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Checklists' })).not.toBeInTheDocument()

@@ -38,7 +38,8 @@ describe('connected PREVEO navigation', () => {
 
   it('shows only the worker sections for a worker', () => {
     renderNavigation('worker', '/bandeja')
-    expectLinks([['Inicio', '/'], ['Mi bandeja', '/bandeja']])
+    expectLinks([['Mi bandeja', '/bandeja']])
+    expect(navigation().queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument()
     expect(navigation().queryByText('Próximamente')).not.toBeInTheDocument()
   })
 

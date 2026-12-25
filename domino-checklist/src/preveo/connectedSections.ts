@@ -24,7 +24,6 @@ const adminEntries: readonly ConnectedNavigationEntry[] = [
 ]
 
 const workerEntries: readonly ConnectedNavigationEntry[] = [
-  { id: 'inicio', label: 'Inicio', icon: 'pi-home' },
   { id: 'bandeja', label: 'Mi bandeja', icon: 'pi-inbox' },
 ]
 
