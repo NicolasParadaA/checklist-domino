@@ -46,6 +46,30 @@ npm run build      # tsc -b && vite build
 npm test           # pruebas con Vitest (una pasada)
 ```
 
+## Arquitectura
+
+La aplicación mantiene un solo proyecto npm y organiza el código por features con
+dependencias en una sola dirección: **app → features → shared**. `npm run lint` aplica
+estas reglas con ESLint (`eslint.config.js` y `eslint.architecture.js`).
+
+| Capa | Responsabilidad y límite |
+| --- | --- |
+| `src/app` | Composición, rutas, shell y cableado de servicios. Importa features solo desde su `index.ts` (API pública) y shared; nunca sus carpetas internas. |
+| `src/features/<feature>` | `components` y `hooks` presentan y coordinan; `model` concentra reglas puras; `api` aísla Supabase y contratos. Expone un contrato nombrado en `index.ts`; no importa `app` ni archivos internos de otra feature. |
+| `src/shared` | `kernel` contiene conceptos puros compartidos; `config` valida el entorno; `infrastructure` inicializa el SDK. Nunca importa features ni app. |
+
+- `components`, `hooks` y la UI de `app` no importan `@supabase/supabase-js` ni valores
+  runtime de `api`/`infrastructure`; los DTO se importan con `import type`. Los
+  servicios de `app` cablean `shared/infrastructure` y tampoco importan el SDK directamente.
+- `model` y `shared/kernel` son puros: sin React, librerías de UI ni SDK, y sin imports
+  runtime fuera de su capa pura; admiten `import type` para DTOs.
+- Los barriles usan exportaciones nombradas; `export *` está prohibido.
+- Las pruebas `*.test.ts(x)` pueden importar SDK/React y valores de `api` para su arnés,
+  pero respetan las fronteras de importación.
+
+El chequeo es estático: no detecta ciclos ni dependencias transitivas y no reemplaza la
+revisión de arquitectura.
+
 ## Autenticación y rol
 
 - Solo inicio de sesión con cuentas existentes (`signInWithPassword`); no hay
@@ -171,6 +195,6 @@ Los controles operativos se limitan a lo que admite el backend actual.
 - `npm test` ejecuta pruebas con clientes simulados. No verifica la autenticación
   alojada, las políticas RLS aplicadas en remoto ni un envío real.
 - Para probar el flujo de bandeja sin tocar Supabase:
-  `npm test -- src/assignments/AssignmentInbox.test.tsx`.
+  `npm test -- src/features/assignments/components/AssignmentInbox.test.tsx`.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar. No permite
   corregir inspecciones ya enviadas, registrar cuentas, enviar invitaciones o notificaciones.
