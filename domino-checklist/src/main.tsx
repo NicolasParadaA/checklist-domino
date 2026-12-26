@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
-import App from './App.tsx'
-import './index.css'
-import './preveo/index.css'
+import App from './app/App.tsx'
+import './styles/index.css'
+import './styles/preveo.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
