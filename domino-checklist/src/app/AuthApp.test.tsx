@@ -1,12 +1,13 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { InspectionHistoryClient, InspectionHistoryResult, InspectionsClient } from '../features/inspections'
 import type { SupabaseConfigResult } from '../shared/config/supabaseConfig'
-import { createFakeAuthClient } from '../test/fakeAuthClient'
+import { createFakeAuthClient, type FakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
 import { SIGN_IN_ERROR_INVALID_CREDENTIALS, type SignOutResult } from '../features/auth'
+import type { AppServices } from './services/appServices'
 
 const configured: SupabaseConfigResult = {
   status: 'configured',
@@ -16,14 +17,29 @@ const configured: SupabaseConfigResult = {
   },
 }
 
-function renderApp(configResult: SupabaseConfigResult, fake = createFakeAuthClient(), path = '/') {
-  const createAuthClient = vi.fn(() => fake)
+type TestServices = {
+  auth?: FakeAuthClient
+  templates?: AppServices['templates']
+  assignments?: Partial<NonNullable<AppServices['assignments']>>
+  inspections?: Partial<NonNullable<AppServices['inspections']>>
+  inspectionHistory?: AppServices['inspectionHistory']
+}
+
+function renderApp(
+  configResult: SupabaseConfigResult,
+  input: TestServices | FakeAuthClient = {},
+  path = '/',
+) {
+  const servicesInput: TestServices = 'signIn' in input ? { auth: input } : input
+  const fake = servicesInput.auth ?? createFakeAuthClient()
+  const services = { ...servicesInput, auth: fake } as AppServices
+  const createServices = vi.fn(() => services)
   render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthApp configResult={configResult} createAuthClient={createAuthClient} />
+      <AuthApp configResult={configResult} createServices={createServices} />
     </MemoryRouter>,
   )
-  return { fake, createAuthClient }
+  return { fake, createServices }
 }
 
 function expectSectionLink(name: string, href: string) {
@@ -40,22 +56,33 @@ async function submitCredentials(email: string, password: string) {
 
 describe('AuthApp configuration boundary', () => {
   it('reports a missing URL without initializing the Supabase client', () => {
-    const { createAuthClient } = renderApp({ status: 'unconfigured', problem: 'missing-url' })
+    const { createServices } = renderApp({ status: 'unconfigured', problem: 'missing-url' })
 
     expect(screen.getByRole('alert')).toHaveTextContent('VITE_SUPABASE_URL')
     expect(screen.queryByRole('button', { name: 'Ingresar' })).not.toBeInTheDocument()
-    expect(createAuthClient).not.toHaveBeenCalled()
+    expect(createServices).not.toHaveBeenCalled()
   })
 
   it('reports an invalid publishable key without initializing the Supabase client', () => {
-    const { createAuthClient } = renderApp({
+    const { createServices } = renderApp({
       status: 'unconfigured',
       problem: 'invalid-publishable-key',
     })
 
     expect(screen.getByRole('alert')).toHaveTextContent('sb_publishable_')
     expect(screen.queryByLabelText('Correo')).not.toBeInTheDocument()
-    expect(createAuthClient).not.toHaveBeenCalled()
+    expect(createServices).not.toHaveBeenCalled()
+  })
+
+  it('initializes the app services once from the validated configuration', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    const { createServices } = renderApp(configured, fake)
+
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+    expect(createServices).toHaveBeenCalledExactlyOnceWith(configured.config)
   })
 })
 
@@ -82,7 +109,7 @@ describe('AuthApp sign-in and role view', () => {
     })
     let finish!: (result: InspectionHistoryResult) => void
     const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
-    renderApp(configured, Object.assign(fake, { inspectionHistory: { list } }), '/inspecciones')
+    renderApp(configured, { auth: fake, inspectionHistory: { list } }, '/inspecciones')
     const heading = { name: 'Historial de inspecciones' }
     const history = await screen.findByRole('heading', heading)
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
@@ -121,7 +148,7 @@ describe('AuthApp sign-in and role view', () => {
       saveDraft: vi.fn(),
       publish: vi.fn(),
     }
-    renderApp(configured, Object.assign(fake, { templates }), '/checklists')
+    renderApp(configured, { auth: fake, templates }, '/checklists')
     expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
     expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
@@ -203,7 +230,7 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, Object.assign(fake, { templates, assignments, inspectionHistory: { list: historyList } }))
+    renderApp(configured, { auth: fake, templates, assignments, inspectionHistory: { list: historyList } })
 
     await screen.findByRole('region', { name: 'Resumen del historial' })
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
@@ -244,7 +271,7 @@ describe('AuthApp section routes', () => {
       saveDraft: vi.fn(),
       publish: vi.fn(),
     }
-    renderApp(configured, Object.assign(fake, { templates }), '/checklists')
+    renderApp(configured, { auth: fake, templates }, '/checklists')
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
 
     await submitCredentials('admin@example.test', 'secret')
@@ -264,14 +291,16 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, Object.assign(fake, { assignments, inspectionHistory: { list: historyList } }), '/inspecciones')
+    renderApp(configured, { auth: fake, assignments, inspectionHistory: { list: historyList } }, '/inspecciones')
 
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
     expect(historyList).not.toHaveBeenCalled()
-    expect(assignments.listMine).toHaveBeenCalledTimes(1)
+    await waitFor(() => {
+      expect(assignments.listMine).toHaveBeenCalledTimes(1)
+    })
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('link', { name: 'Mi bandeja' }))
@@ -291,7 +320,7 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, Object.assign(fake, { assignments, inspectionHistory: { list: historyList } }), '/bandeja')
+    renderApp(configured, { auth: fake, assignments, inspectionHistory: { list: historyList } }, '/bandeja')
 
     expect(await screen.findByRole('region', { name: 'Resumen del historial' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
@@ -390,7 +419,7 @@ describe('AuthApp session lifecycle', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, Object.assign(fake, { templates, assignments, inspectionHistory: { list: historyList } }), '/checklists')
+    renderApp(configured, { auth: fake, templates, assignments, inspectionHistory: { list: historyList } }, '/checklists')
 
     const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
     const templatesRegion = screen.getByRole('region', { name: 'Biblioteca de checklists' })
@@ -543,7 +572,7 @@ describe('AuthApp administrator assignment form', () => {
       create: vi.fn(),
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
-    renderApp(configured, Object.assign(fake, { assignments }), '/asignaciones')
+    renderApp(configured, { auth: fake, assignments }, '/asignaciones')
     expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
     expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
 
@@ -572,7 +601,7 @@ describe('AuthApp worker assignment inbox', () => {
       create: vi.fn(),
       listMine: vi.fn(async () => ({ ok: true as const, data: [workerRow] })),
     }
-    renderApp(configured, Object.assign(fake, { assignments }))
+    renderApp(configured, { auth: fake, assignments })
 
     expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
@@ -587,7 +616,7 @@ describe('AuthApp worker assignment inbox', () => {
       .mockResolvedValueOnce({ ok: true as const, data: [{
         id: 'assignment-2', title: 'Bodega', area: 'premises' as const, version: 1, dueOn: '2026-12-13',
       }] })
-    renderApp(configured, Object.assign(fake, { assignments: { listMine } }))
+    renderApp(configured, { auth: fake, assignments: { listMine } })
 
     await act(async () => {
       fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' })
@@ -632,7 +661,7 @@ describe('AuthApp worker inspection reads', () => {
       listPending: vi.fn(async () => ({ ok: true as const, data: [pendingRow] })),
       open: vi.fn(async () => ({ ok: false as const, reason: 'stale' as const })),
     }
-    renderApp(configured, Object.assign(fake, { assignments, inspections }))
+    renderApp(configured, { auth: fake, assignments, inspections })
 
     expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
@@ -657,10 +686,11 @@ describe('AuthApp worker inspection reads', () => {
       () => new Promise((resolve) => { finishes.push(resolve) }),
     )
     const fake = createFakeAuthClient({ manualProfiles: true })
-    renderApp(configured, Object.assign(fake, {
+    renderApp(configured, {
+      auth: fake,
       assignments: { listMine: vi.fn(async () => ({ ok: true as const, data: [] })) },
       inspections: { listPending, open: vi.fn() },
-    }))
+    })
 
     await act(async () => { fake.emitSession({ id: 'user-a' }) })
     await act(async () => { fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' }) })
@@ -683,7 +713,7 @@ describe('AuthApp worker inspection reads', () => {
       onSignIn: (client) => client.emitSession({ id: 'user-b' }),
     })
     const listMine = vi.fn(async () => ({ ok: true as const, data: [pendingRow] }))
-    renderApp(configured, Object.assign(fake, { assignments: { listMine } }))
+    renderApp(configured, { auth: fake, assignments: { listMine } })
 
     await submitCredentials('worker@example.test', 'secret')
 

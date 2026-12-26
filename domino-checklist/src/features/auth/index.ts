@@ -15,8 +15,8 @@ export {
   type AuthSessionUser,
   type SignInResult,
   type SignOutResult,
-  type SupabaseClientFactory,
 } from './api/authClient'
+export type { SupabaseClientFactory } from '../../shared/infrastructure/supabaseClient'
 export {
   useAuthSession,
   type ActiveSessionState,
@@ -24,3 +24,6 @@ export {
   type AuthSessionState,
   type ProfileDenialReason,
 } from './hooks/useAuthSession'
+export { SessionPanel } from './components/SessionPanel'
+export { SessionStatus } from './components/SessionStatus'
+export { SignInForm } from './components/SignInForm'

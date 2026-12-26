@@ -1,9 +1,10 @@
-import { AuthApp, type CreateAuthClient } from './AuthApp'
+import { AuthApp } from './AuthApp'
+import type { CreateAppServices } from './services/appServices'
 import { readSupabaseConfig, type SupabaseEnv } from '../shared/config/supabaseConfig'
 
 export type AppProps = {
   env?: SupabaseEnv
-  createAuthClient?: CreateAuthClient
+  createServices?: CreateAppServices
 }
 
 /** Explicit allowlist: only these owner-managed variables reach the browser config. */
@@ -14,8 +15,8 @@ function readBrowserEnv(): SupabaseEnv {
   }
 }
 
-function App({ env = readBrowserEnv(), createAuthClient }: AppProps) {
-  return <AuthApp configResult={readSupabaseConfig(env)} createAuthClient={createAuthClient} />
+function App({ env = readBrowserEnv(), createServices }: AppProps) {
+  return <AuthApp configResult={readSupabaseConfig(env)} createServices={createServices} />
 }
 
 export default App

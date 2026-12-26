@@ -1,16 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it } from 'vitest'
-import type { SupabaseConfig } from '../../../shared/config/supabaseConfig'
 import {
   createAuthClient,
   SIGN_IN_ERROR_GENERIC,
   SIGN_IN_ERROR_INVALID_CREDENTIALS,
 } from './authClient'
-
-const config: SupabaseConfig = {
-  url: 'https://demo-project.supabase.co',
-  publishableKey: 'sb_publishable_demo',
-}
 
 type Backend = ReturnType<typeof createBackend>
 
@@ -29,7 +23,6 @@ function createBackend() {
       select: [] as string[],
       eq: [] as Array<[string, string]>,
       maybeSingle: 0,
-      rpc: [] as Array<{ name: string; args: Record<string, unknown> }>,
     },
   }
 
@@ -76,50 +69,27 @@ function createBackend() {
       state.calls.from.push(table)
       return query
     },
-    rpc(name: string, args: Record<string, unknown>) {
-      state.calls.rpc.push({ name, args })
-      return {
-        order() { return this },
-        async range() { return { data: [], error: null, count: 0 } },
-      }
-    },
   }
 
   return { state, client }
 }
 
 function createClientUnderTest(backend: Backend) {
-  const factoryCalls: Array<{ url: string; publishableKey: string }> = []
-  const authClient = createAuthClient(config, (url, publishableKey) => {
-    factoryCalls.push({ url, publishableKey })
-    return backend.client as unknown as SupabaseClient
-  })
-  return { authClient, factoryCalls }
+  const authClient = createAuthClient(backend.client as unknown as SupabaseClient)
+  return { authClient }
 }
 
 describe('createAuthClient', () => {
-  it('passes the configured URL and publishable key to the Supabase client', () => {
+  it('exposes only authentication operations', () => {
     const backend = createBackend()
-    const { factoryCalls } = createClientUnderTest(backend)
-    expect(factoryCalls).toEqual([
-      { url: 'https://demo-project.supabase.co', publishableKey: 'sb_publishable_demo' },
+    const { authClient } = createClientUnderTest(backend)
+
+    expect(Object.keys(authClient).sort()).toEqual([
+      'fetchOwnProfile',
+      'signIn',
+      'signOut',
+      'subscribe',
     ])
-  })
-
-  it('binds inspection history to the same factory-created session client', async () => {
-    const backend = createBackend()
-    const { authClient, factoryCalls } = createClientUnderTest(backend)
-
-    expect(authClient.inspectionHistory).toBeDefined()
-    await expect(authClient.inspectionHistory?.list()).resolves.toEqual({ ok: true, data: [] })
-    expect(factoryCalls).toHaveLength(1)
-    expect(backend.state.calls.rpc).toEqual([{
-      name: 'checklist_inspection_history',
-      args: { p_area: null, p_from: null, p_to: null, p_worker_id: null },
-    }])
-    expect(backend.state.calls.signIn).toEqual([])
-    expect(backend.state.calls.signOut).toBe(0)
-    expect(backend.state.calls.from).toEqual([])
   })
 
   it('signs in with the submitted email and password', async () => {

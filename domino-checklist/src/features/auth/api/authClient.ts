@@ -1,13 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { createAssignmentsClient, type AssignmentsClient } from '../../assignments'
-import {
-  createInspectionHistoryClient,
-  createInspectionsClient,
-  type InspectionHistoryClient,
-  type InspectionsClient,
-} from '../../inspections'
-import { createTemplatesClient, type TemplatesClient } from '../../templates'
-import type { SupabaseConfig } from '../../../shared/config/supabaseConfig'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { parseProfileRow, PROFILE_SELECT, PROFILE_TABLE, PROFILE_USER_ID_COLUMN, type AuthProfile } from './appProfile'
 
 export const SIGN_IN_ERROR_INVALID_CREDENTIALS = 'Correo o contraseña incorrectos.'
@@ -24,45 +15,18 @@ export type SignOutResult = { readonly ok: true } | { readonly ok: false }
 export type AuthSessionListener = (user: AuthSessionUser | null) => void
 
 export type AuthClient = {
-  readonly templates?: TemplatesClient
-  readonly assignments?: AssignmentsClient
-  readonly inspections?: InspectionsClient
-  readonly inspectionHistory?: InspectionHistoryClient
   signIn(email: string, password: string): Promise<SignInResult>
   signOut(): Promise<SignOutResult>
   subscribe(listener: AuthSessionListener): () => void
   fetchOwnProfile(userId: string): Promise<AuthProfile>
 }
 
-export type SupabaseClientFactory = (
-  url: string,
-  publishableKey: string,
-) => SupabaseClient
-
-const defaultSupabaseClientFactory: SupabaseClientFactory = (url, publishableKey) =>
-  createClient(url, publishableKey, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: false,
-    },
-  })
-
 /**
- * Browser client boundary for the demo project. The publishable key is the
- * only credential used; the role always comes from `public.app_profiles`.
+ * Auth-only adapter over an already configured Supabase client. The role
+ * always comes from `public.app_profiles`, never from the browser.
  */
-export function createAuthClient(
-  config: SupabaseConfig,
-  createSupabaseClient: SupabaseClientFactory = defaultSupabaseClientFactory,
-): AuthClient {
-  const client = createSupabaseClient(config.url, config.publishableKey)
-
+export function createAuthClient(client: SupabaseClient): AuthClient {
   return {
-    templates: createTemplatesClient(client),
-    assignments: createAssignmentsClient(client),
-    inspections: createInspectionsClient(client),
-    inspectionHistory: createInspectionHistoryClient(client),
     async signIn(email, password) {
       try {
         const { error } = await client.auth.signInWithPassword({ email, password })
