@@ -7,6 +7,12 @@ const calendar = new Intl.DateTimeFormat('en-US', {
 const display = new Intl.DateTimeFormat('es-CL', {
   timeZone: ZONE, dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23',
 })
+const activityDay = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+})
+const activityDayLabel = new Intl.DateTimeFormat('es-CL', {
+  timeZone: ZONE, day: 'numeric', month: 'long',
+})
 
 function calendarInput(value: string): number | undefined {
   if (!value) return undefined
@@ -68,4 +74,12 @@ export function historyDateBounds(from: string, to: string):
 
 export function formatSantiagoDateTime(value: string): string {
   return display.format(new Date(value))
+}
+
+export function formatSantiagoDayKey(value: string): string {
+  return activityDay.format(new Date(value))
+}
+
+export function formatSantiagoDayLabel(value: string): string {
+  return activityDayLabel.format(new Date(value))
 }
