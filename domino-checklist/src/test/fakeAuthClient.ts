@@ -1,5 +1,4 @@
-import type { AuthClient, AuthSessionUser, SignInResult, SignOutResult } from '../auth/authClient'
-import type { AuthProfile } from '../auth/appProfile'
+import type { AuthClient, AuthProfile, AuthSessionUser, SignInResult, SignOutResult } from '../features/auth'
 
 type Deferred<T> = {
   promise: Promise<T>
