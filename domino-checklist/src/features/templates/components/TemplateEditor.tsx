@@ -1,7 +1,7 @@
 import { Button } from 'primereact/button'
 import { InputText } from 'primereact/inputtext'
 import type { FormEvent } from 'react'
-import { AREA_LABELS as AREAS, TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
+import { AREA_LABELS, TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
 import type { TemplateEditorForm } from '../model/templateRules'
 
 type TemplateEditorProps = {
@@ -49,7 +49,7 @@ export function TemplateEditor({
         Área
         <select className="p-inputtext p-component min-h-11 w-full" value={form.area} disabled={!editable}
           onChange={(event) => onChangeArea(event.target.value as TemplateArea)}>
-          {TEMPLATE_AREAS.map((area) => <option key={area} value={area}>{AREAS[area]}</option>)}
+          {TEMPLATE_AREAS.map((area) => <option key={area} value={area}>{AREA_LABELS[area]}</option>)}
         </select>
       </label>
       {form.items.map((item, index) => (

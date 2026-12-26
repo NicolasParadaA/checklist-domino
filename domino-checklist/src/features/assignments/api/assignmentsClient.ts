@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { UUID_PATTERN } from '../../../shared/kernel/identifiers'
+import { nonblank } from '../../../shared/kernel/nonblank'
 import { TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
 import { parseWorkerAssignment, type WorkerAssignment } from '../../../shared/kernel/workerAssignment'
 
@@ -42,10 +43,6 @@ export type AssignmentsClient = {
 const UNCONFIRMED = { ok: false, reason: 'unconfirmed' } as const
 const PUBLISHED_COLUMNS = 'id,title,area,version'
 const MINE_COLUMNS = 'id,title,area,version,due_on'
-
-function nonblank(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0
-}
 
 function parsePublishedVersion(row: unknown): PublishedAssignmentVersion | null {
   if (!row || typeof row !== 'object') return null

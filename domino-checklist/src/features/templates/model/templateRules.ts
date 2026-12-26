@@ -58,7 +58,8 @@ export function moveTemplateItem(
   offset: number,
 ): readonly TemplateItem[] | null {
   const target = index + offset
-  if (target < 0 || target >= items.length) return null
+  const inBounds = (position: number) => Number.isInteger(position) && position >= 0 && position < items.length
+  if (!inBounds(index) || !inBounds(target)) return null
   const reordered = [...items]
   ;[reordered[index], reordered[target]] = [reordered[target], reordered[index]]
   return reordered

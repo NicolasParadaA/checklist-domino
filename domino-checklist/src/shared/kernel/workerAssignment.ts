@@ -1,3 +1,4 @@
+import { nonblank } from './nonblank'
 import { TEMPLATE_AREAS, type TemplateArea } from './workAreas'
 
 /** One assignment as its own worker sees it in the inbox. */
@@ -11,10 +12,6 @@ export type WorkerAssignment = {
 }
 
 const CALENDAR_DATE = /^(\d{4,7})-(\d{2})-(\d{2})( BC)?$/
-
-function nonblank(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0
-}
 
 /** Accept finite PostgreSQL ISO calendar dates, including unpadded long years and BC. */
 function isCalendarDate(value: unknown): value is string {

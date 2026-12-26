@@ -33,7 +33,7 @@ export type InspectionFeedbackKey = 'not-sent' | 'unconfirmed' | 'invalid' | 'st
 
 export type InspectionFeedback = {
   readonly severity: 'info' | 'warning' | 'error'
-  readonly message: InspectionFeedbackKey
+  readonly messageKey: InspectionFeedbackKey
 }
 
 /** An already sent assignment opens confirmed; anything else starts editable. */
@@ -46,15 +46,15 @@ export function initialPhase(inspection: OpenedInspection): InspectionPhase {
 export function feedbackOf(phase: InspectionPhase): InspectionFeedback | null {
   switch (phase.kind) {
     case 'editing':
-      return { severity: 'info', message: 'not-sent' }
+      return { severity: 'info', messageKey: 'not-sent' }
     case 'uncertain':
-      return { severity: 'warning', message: 'unconfirmed' }
+      return { severity: 'warning', messageKey: 'unconfirmed' }
     case 'invalid':
-      return { severity: 'error', message: 'invalid' }
+      return { severity: 'error', messageKey: 'invalid' }
     case 'stale':
-      return { severity: 'error', message: 'stale' }
+      return { severity: 'error', messageKey: 'stale' }
     case 'unauthorized':
-      return { severity: 'error', message: 'unauthorized' }
+      return { severity: 'error', messageKey: 'unauthorized' }
     default:
       // Sending, checking and a confirmed send speak through their own slot.
       return null

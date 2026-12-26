@@ -58,7 +58,7 @@ export function InspectionDetail({
   /** Called once, when a send is really confirmed, so a caller may refresh. */
   onConfirmed?: (confirmed: OpenedInspection) => void
 }) {
-  const { shown, feedback, status, locked, canSubmit, send, checkAgain } = useInspectionSubmission({
+  const { shown, feedback, status, locked, showSubmissionForm, send, checkAgain } = useInspectionSubmission({
     inspection,
     submission,
     verification,
@@ -85,9 +85,9 @@ export function InspectionDetail({
           feedback.severity === 'info' ? 'border-blue-300 bg-blue-50 text-blue-950' :
             feedback.severity === 'warning' ? 'border-amber-300 bg-amber-50 text-amber-950' :
               'border-red-300 bg-red-50 text-red-950'
-        }`}>{FEEDBACK_MESSAGES[feedback.message]}</p>
+        }`}>{FEEDBACK_MESSAGES[feedback.messageKey]}</p>
       )}
-      {canSubmit ? (
+      {showSubmissionForm ? (
         <InspectionForm key={id} items={items} onSubmit={send} disabled={locked} />
       ) : (
         <ol className="flex min-w-0 flex-col gap-2 pl-6">

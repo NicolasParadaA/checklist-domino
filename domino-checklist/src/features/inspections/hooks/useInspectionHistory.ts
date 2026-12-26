@@ -16,6 +16,15 @@ type Read = {
   workerIds: readonly string[]
 }
 
+/**
+ * Loads inspection history for a client and filter. `filter` and
+ * `onUnauthorized` must keep a stable identity across renders (for example
+ * module state, memoized state, or `useCallback`): both are effect
+ * dependencies, so a new identity re-runs the read on every render, and
+ * `filter` identity also matches the stored read, so replacing an equal filter
+ * hides the current result until the new read settles. The default `ALL`
+ * constant stays stable when no filter is passed.
+ */
 export function useInspectionHistory(
   client: InspectionHistoryClient,
   filter: InspectionHistoryFilter = ALL,

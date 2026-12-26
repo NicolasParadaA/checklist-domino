@@ -42,7 +42,7 @@ export function useInspectionSubmission({
   feedback: InspectionFeedback | null
   status: 'sending' | 'checking' | null
   locked: boolean
-  canSubmit: boolean
+  showSubmissionForm: boolean
   send: (answers: readonly InspectionAnswer[]) => Promise<void>
   checkAgain: () => Promise<void>
 } {
@@ -171,7 +171,7 @@ export function useInspectionSubmission({
     feedback,
     status,
     locked,
-    canSubmit: submission !== undefined && shown.kind !== 'confirmed',
+    showSubmissionForm: submission !== undefined && shown.kind !== 'confirmed',
     send,
     checkAgain,
   }

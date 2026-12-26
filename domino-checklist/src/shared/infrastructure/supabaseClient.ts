@@ -21,7 +21,7 @@ const defaultSupabaseClientFactory: SupabaseClientFactory = (url, publishableKey
  */
 export function createSupabaseClient(
   config: SupabaseConfig,
-  createSupabaseClient: SupabaseClientFactory = defaultSupabaseClientFactory,
+  factory: SupabaseClientFactory = defaultSupabaseClientFactory,
 ): SupabaseClient {
-  return createSupabaseClient(config.url, config.publishableKey)
+  return factory(config.url, config.publishableKey)
 }

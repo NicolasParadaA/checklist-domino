@@ -1,7 +1,7 @@
 import { Button } from 'primereact/button'
 import { Message } from 'primereact/message'
 import { useState } from 'react'
-import { AREA_LABELS as AREAS } from '../../../shared/kernel/workAreas'
+import { AREA_LABELS } from '../../../shared/kernel/workAreas'
 import type { TemplateVersion } from '../api/templatesClient'
 import { filterTemplateVersions, type LibraryStatus } from '../model/templateRules'
 
@@ -75,10 +75,10 @@ export function TemplateLibrary({
             {matchingVersions.map((version) => (
               <li key={version.id} className="min-w-0">
                 <button type="button" disabled={!editable} onClick={() => onOpen(version)} aria-pressed={activeVersionId === version.id}
-                  aria-label={`${version.title} · ${AREAS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
+                  aria-label={`${version.title} · ${AREA_LABELS[version.area]} · v${version.version} · ${version.publishedAt ? 'Publicada' : 'Borrador'}`}
                   className="grid min-h-11 w-full cursor-pointer items-center justify-items-start gap-2 border-0 bg-white px-4 py-4 text-left text-slate-900 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 aria-pressed:bg-blue-50 disabled:cursor-default disabled:opacity-60 sm:grid-cols-3 sm:gap-3">
                   <span className="max-w-full text-base font-semibold wrap-anywhere">{version.title}</span>
-                  <span className="text-sm text-slate-600">{AREAS[version.area]} · v{version.version}</span>
+                  <span className="text-sm text-slate-600">{AREA_LABELS[version.area]} · v{version.version}</span>
                   <span className={`rounded-md px-2 py-1 text-xs font-semibold ${version.publishedAt ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
                     {version.publishedAt ? 'Publicada' : 'Borrador'}
                   </span>

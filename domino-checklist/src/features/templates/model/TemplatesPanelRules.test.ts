@@ -80,3 +80,16 @@ it('reorders items without mutating the original array and ignores out-of-range 
   expect(moveTemplateItem(items, 0, -1)).toBeNull()
   expect(moveTemplateItem(items, 2, 1)).toBeNull()
 })
+
+it('ignores non-integer or out-of-range source and destination moves without mutating items', () => {
+  const items = [{ id: 1, text: 'Uno' }, { id: 2, text: 'Dos' }, { id: 3, text: 'Tres' }]
+  expect(moveTemplateItem(items, -1, 1)).toBeNull()
+  expect(moveTemplateItem(items, items.length, -1)).toBeNull()
+  expect(moveTemplateItem(items, 0.5, 1)).toBeNull()
+  expect(moveTemplateItem(items, 1, 0.5)).toBeNull()
+  expect(moveTemplateItem(items, Number.NaN, 1)).toBeNull()
+  expect(moveTemplateItem(items, 1, Number.NaN)).toBeNull()
+  expect(moveTemplateItem(items, 0, -1)).toBeNull()
+  expect(moveTemplateItem(items, 2, 1)).toBeNull()
+  expect(items.map((item) => item.text)).toEqual(['Uno', 'Dos', 'Tres'])
+})
