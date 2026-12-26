@@ -1,6 +1,14 @@
 import { Button } from 'primereact/button'
 import { useId, useState, type FormEvent } from 'react'
 import type { InspectionAnswer, InspectionAnswerResult } from '../api/inspectionsClient'
+import {
+  inspectionDraftOf,
+  inspectionProgress,
+  validateInspectionDrafts,
+  type InspectionDraft,
+  type InspectionDrafts,
+  type InspectionErrors,
+} from '../model/inspectionValidation'
 import '../../../styles/inspectionProgress.css'
 
 /** Product labels: the text, never the colour alone, identifies the answer. */
@@ -9,28 +17,8 @@ const RESULT_LABELS: Record<InspectionAnswerResult, string> = {
   no_conforme: 'No conforme',
 }
 
-/**
- * Unicode whitespace, including the code points the backend also rejects:
- * NBSP, NARROW NBSP, BOM and NEL. `\s` covers most of them, but not NEL.
- */
-const BLANK = /^[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*$/
-
 const MISSING_ANSWER = 'Elige «Conforme» o «No conforme».'
 const MISSING_OBSERVATION = 'Escribe una observación para «No conforme».'
-
-type Draft = { readonly result: InspectionAnswerResult | null; readonly observation: string }
-type Drafts = Readonly<Record<number, Draft>>
-type Errors = Readonly<Record<number, { readonly answer?: string; readonly observation?: string }>>
-
-const EMPTY_DRAFT: Draft = { result: null, observation: '' }
-
-function draftOf(drafts: Drafts, index: number): Draft {
-  return drafts[index] ?? EMPTY_DRAFT
-}
-
-function isBlank(value: string): boolean {
-  return BLANK.test(value)
-}
 
 /**
  * The first attempt's answers. Each pinned item has one required, named choice
@@ -49,11 +37,11 @@ export function InspectionForm({
   disabled?: boolean
 }) {
   const baseId = useId()
-  const [drafts, setDrafts] = useState<Drafts>({})
-  const [errors, setErrors] = useState<Errors>({})
+  const [drafts, setDrafts] = useState<InspectionDrafts>({})
+  const [errors, setErrors] = useState<InspectionErrors>({})
 
-  function change(index: number, patch: Partial<Draft>) {
-    setDrafts((current) => ({ ...current, [index]: { ...draftOf(current, index), ...patch } }))
+  function change(index: number, patch: Partial<InspectionDraft>) {
+    setDrafts((current) => ({ ...current, [index]: { ...inspectionDraftOf(current, index), ...patch } }))
     // Correcting one item retires its own inline error, not the others'.
     setErrors((current) => {
       if (!(index in current)) return current
@@ -67,35 +55,14 @@ export function InspectionForm({
     event.preventDefault()
     // A locked form cannot start a send, even if a submit event reaches it.
     if (disabled) return
-    const rejected: Record<number, { answer?: string; observation?: string }> = {}
-    const answers: InspectionAnswer[] = []
-    for (const index of items.keys()) {
-      const draft = draftOf(drafts, index)
-      if (draft.result === null) {
-        rejected[index] = { answer: MISSING_ANSWER }
-        continue
-      }
-      if (draft.result === 'no_conforme' && isBlank(draft.observation)) {
-        rejected[index] = { observation: MISSING_OBSERVATION }
-        continue
-      }
-      // An observation with no content is no observation; text is kept verbatim.
-      answers.push({
-        result: draft.result,
-        observation: isBlank(draft.observation) ? null : draft.observation,
-      })
-    }
+    const { answers, errors: rejected } = validateInspectionDrafts(items, drafts)
     setErrors(rejected)
     if (Object.keys(rejected).length > 0) return
     onSubmit(answers)
   }
 
-  const completed = items.reduce((count, _, index) => {
-    const { result, observation } = draftOf(drafts, index)
-    return count + Number(result === 'conforme' || (result === 'no_conforme' && !isBlank(observation)))
-  }, 0)
+  const { completed, percent } = inspectionProgress(items, drafts)
   const progressText = `${completed} de ${items.length} puntos completos`
-  const percent = items.length ? Math.floor(completed / items.length * 100) : 0
 
   return (
     <form className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 p-4" noValidate onSubmit={submit}>
@@ -110,8 +77,10 @@ export function InspectionForm({
         Marca una opción en cada ítem. Si eliges «No conforme», describe el hallazgo.
       </p>
       {items.map((item, index) => {
-        const draft = draftOf(drafts, index)
+        const draft = inspectionDraftOf(drafts, index)
         const error = errors[index]
+        const answerError = error?.answer ? MISSING_ANSWER : undefined
+        const observationError = error?.observation ? MISSING_OBSERVATION : undefined
         const legendId = `${baseId}-item-${index}`
         const answerErrorId = `${legendId}-answer-error`
         const observationId = `${legendId}-observation`
@@ -124,7 +93,7 @@ export function InspectionForm({
               role="radiogroup"
               aria-labelledby={legendId}
               aria-required="true"
-              aria-describedby={error?.answer ? answerErrorId : undefined}
+              aria-describedby={answerError ? answerErrorId : undefined}
               className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2"
             >
               {(Object.keys(RESULT_LABELS) as InspectionAnswerResult[]).map((result) => (
@@ -148,7 +117,7 @@ export function InspectionForm({
                 </label>
               ))}
             </div>
-            {error?.answer ? <p id={answerErrorId} aria-live="polite" className="mt-2 text-sm text-red-700">{error.answer}</p> : null}
+            {answerError ? <p id={answerErrorId} aria-live="polite" className="mt-2 text-sm text-red-700">{answerError}</p> : null}
             <div className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-800">
               <label className="min-w-0 wrap-anywhere" htmlFor={observationId}>Observación de {item.trim()}</label>
               {observationRequired ? <span>(obligatoria)</span> : null}
@@ -161,11 +130,11 @@ export function InspectionForm({
               value={draft.observation}
               required={observationRequired}
               aria-required={observationRequired}
-              aria-invalid={Boolean(error?.observation)}
-              aria-describedby={error?.observation ? observationErrorId : undefined}
+              aria-invalid={Boolean(observationError)}
+              aria-describedby={observationError ? observationErrorId : undefined}
               onChange={(event) => change(index, { observation: event.target.value })}
             />
-            {error?.observation ? <p id={observationErrorId} aria-live="polite" className="mt-1 text-sm text-red-700">{error.observation}</p> : null}
+            {observationError ? <p id={observationErrorId} aria-live="polite" className="mt-1 text-sm text-red-700">{observationError}</p> : null}
           </fieldset>
         )
       })}
