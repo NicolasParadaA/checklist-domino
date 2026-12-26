@@ -1,31 +1,15 @@
 import { Button } from 'primereact/button'
 import { Message } from 'primereact/message'
-import { useEffect, useRef, useState } from 'react'
 import { AREA_LABELS } from '../../../shared/kernel/workAreas'
-import type { WorkerAssignment } from '../../../shared/kernel/workerAssignment'
-import { InspectionDetail, type InspectionSubmission, type InspectionsClient, type OpenedInspection } from '../../inspections'
-import type { AssignmentsClient } from '../api/assignmentsClient'
+import { InspectionDetail } from '../../inspections'
+import {
+  useAssignmentInbox,
+  type AssignmentInboxClient,
+  type InboxInspectionsClient,
+} from '../hooks/useAssignmentInbox'
+import { deadlineStatus, type DeadlineStatus } from '../model/assignmentDeadline'
 
-/** The inbox only reads; row level security decides which rows exist for this worker. */
-export type AssignmentInboxClient = Pick<AssignmentsClient, 'listMine'>
-
-/** The worker can still open an inspection with a read-only adapter. */
-export type InboxInspectionsClient =
-  Pick<InspectionsClient, 'listPending' | 'open'> &
-  Partial<Pick<InspectionsClient, 'submit'>>
-
-type OpenedContext = {
-  readonly data: OpenedInspection
-  readonly client: InboxInspectionsClient
-  readonly request: number
-  readonly recovering: boolean
-}
-
-type InboxRead =
-  | { readonly ok: true; readonly data: readonly WorkerAssignment[] }
-  | { readonly ok: false }
-
-type DeadlineStatus = 'overdue' | 'due-soon' | 'pending'
+export type { AssignmentInboxClient, InboxInspectionsClient }
 
 const DEADLINE_LABELS: Record<DeadlineStatus, string> = {
   overdue: 'Vencida', 'due-soon': 'Vence pronto', pending: 'Pendiente',
@@ -33,158 +17,30 @@ const DEADLINE_LABELS: Record<DeadlineStatus, string> = {
 
 const OPEN_ERROR = 'No pudimos abrir este checklist. Inténtalo de nuevo.'
 
-/**
- * Proleptic-Gregorian day number of a calendar date. Pure integer arithmetic:
- * a stored calendar date never becomes an instant, so no time zone or DST rule
- * can move it to a different day.
- */
-function dayNumber(year: number, month: number, day: number): number {
-  const adjustedYear = year - (month <= 2 ? 1 : 0)
-  const era = Math.floor(adjustedYear / 400)
-  const yearOfEra = adjustedYear - era * 400
-  const dayOfYear = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1
-  const dayOfEra =
-    yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear
-  return era * 146097 + dayOfEra - 719468
-}
-
-/**
- * Compares the stored `YYYY-MM-DD` deadline with today in the device's local
- * calendar: yesterday or earlier is overdue, today and tomorrow are due soon.
- */
-function deadlineStatus(dueOn: string, now: Date): DeadlineStatus {
-  const beforeCommonEra = dueOn.endsWith(' BC')
-  const calendarDate = beforeCommonEra ? dueOn.slice(0, -3) : dueOn
-  const [displayYear, month, day] = calendarDate.split('-').map(Number)
-  const year = beforeCommonEra ? 1 - displayYear : displayYear
-  const remaining = dayNumber(year, month, day) -
-    dayNumber(now.getFullYear(), now.getMonth() + 1, now.getDate())
-  if (remaining < 0) return 'overdue'
-  if (remaining <= 1) return 'due-soon'
-  return 'pending'
-}
-
 export function AssignmentInbox({
   client,
   inspections,
-  now = () => new Date(),
+  now,
 }: {
   client: AssignmentInboxClient
   /** Present for the signed-in worker: its pending RPC is then the only feed. */
   inspections?: InboxInspectionsClient
   now?: () => Date
 }) {
-  const latestRequest = useRef(0)
-  const latestOpen = useRef(0)
-  // AuthApp keys this inbox by worker, so the lock survives replacing that worker's adapter.
-  const possibleSends = useRef(new Map<string, 'unreconciled' | 'refresh-started'>())
-  const [assignments, setAssignments] = useState<readonly WorkerAssignment[]>([])
-  const [load, setLoad] = useState<'loading' | 'ready' | 'error'>('loading')
-  const [selected, setSelected] = useState<string | null>(null)
-  const [opened, setOpened] = useState<OpenedContext | null>(null)
-  const [openState, setOpenState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
-
-  function apply(request: number, result: InboxRead) {
-    // Discard a response that arrived after unmount or after a newer request.
-    if (request !== latestRequest.current) return
-    if (!result.ok) {
-      setLoad('error')
-      return
-    }
-    setAssignments(result.data)
-    setLoad('ready')
-  }
-
-  useEffect(() => {
-    const request = ++latestRequest.current
-    // The worker's own pending feed replaces the broader assignment read; a
-    // failure is reported and never replaced by that broader read.
-    const read: Promise<InboxRead> = inspections ? inspections.listPending() : client.listMine()
-    void read.then((result) => apply(request, result))
-    return () => {
-      latestRequest.current += 1
-      latestOpen.current += 1
-    }
-  }, [client, inspections])
-
-  async function refresh() {
-    const request = ++latestRequest.current
-    setLoad('loading')
-    apply(request, await (inspections ? inspections.listPending() : client.listMine()))
-  }
-
-  async function refreshConfirmedPending(source: InboxInspectionsClient, assignmentId: string) {
-    if (possibleSends.current.get(assignmentId) !== 'unreconciled') return
-    possibleSends.current.set(assignmentId, 'refresh-started')
-    const request = ++latestRequest.current
-    setLoad('loading')
-    let result: InboxRead
-    try {
-      result = await source.listPending()
-    } catch {
-      result = { ok: false }
-    }
-    apply(request, result)
-  }
-
-  async function openInspection(assignmentId: string) {
-    if (!inspections) return
-    // One click, one read: opening a row never reloads the feed.
-    const request = ++latestOpen.current
-    setSelected(assignmentId)
-    setOpened(null)
-    setOpenState('loading')
-    const result = await inspections.open(assignmentId)
-    if (request !== latestOpen.current) return
-    if (!result.ok) {
-      setOpenState('error')
-      return
-    }
-    const { id, attemptId, submittedAt } = result.data
-    setOpened({
-      data: result.data,
-      client: inspections,
-      request,
-      recovering: possibleSends.current.has(id),
-    })
-    setOpenState('ready')
-    if (id === assignmentId && attemptId !== null && submittedAt !== null) {
-      void refreshConfirmedPending(inspections, id)
-    }
-  }
-
-  function back() {
-    // Any answer still in flight belongs to the document that was left behind.
-    latestOpen.current += 1
-    setSelected(null)
-    setOpened(null)
-    setOpenState('idle')
-  }
-
-  const today = now()
-  const activeOpened = opened?.client === inspections ? opened : null
-  const submit = activeOpened?.client.submit
-  const submission: InspectionSubmission | undefined = activeOpened && submit
-    ? {
-        async submit(input) {
-          const source = activeOpened.client
-          const { assignmentId } = input
-          if (possibleSends.current.has(assignmentId)) return { ok: false, reason: 'unconfirmed' }
-          possibleSends.current.set(assignmentId, 'unreconciled')
-          const result = await submit.call(source, input)
-          if (possibleSends.current.get(assignmentId) === 'unreconciled' && !result.ok && (
-            result.reason === 'invalid' || result.reason === 'stale' || result.reason === 'unauthorized'
-          )) {
-            possibleSends.current.delete(assignmentId)
-            setOpened((current) => current?.data.id === assignmentId && current.recovering
-              ? { ...current, recovering: false }
-              : current)
-          }
-          return result
-        },
-        readAttempt: activeOpened.client.open.bind(activeOpened.client),
-      }
-    : undefined
+  const {
+    assignments,
+    load,
+    selected,
+    openState,
+    activeOpened,
+    submission,
+    verification,
+    today,
+    refresh,
+    openInspection,
+    back,
+    onConfirmed,
+  } = useAssignmentInbox({ client, inspections, now })
 
   return (
     <>
@@ -241,15 +97,9 @@ export function AssignmentInbox({
             <InspectionDetail
               inspection={activeOpened.data}
               submission={submission}
-              verification={!submit && activeOpened.recovering
-                ? { readAttempt: activeOpened.client.open.bind(activeOpened.client) }
-                : undefined}
+              verification={verification}
               recovering={activeOpened.recovering}
-              onConfirmed={(confirmed) => {
-                if (activeOpened.request === latestOpen.current && confirmed.id === activeOpened.data.id) {
-                  void refreshConfirmedPending(activeOpened.client, confirmed.id)
-                }
-              }}
+              onConfirmed={onConfirmed}
             />
           ) : null}
           <Button type="button" label="Volver a la bandeja" outlined onClick={back} />
