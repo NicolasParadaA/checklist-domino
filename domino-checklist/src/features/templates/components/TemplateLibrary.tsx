@@ -71,7 +71,7 @@ export function TemplateLibrary({
           <div aria-hidden="true" className="hidden grid-cols-3 gap-3 rounded-t-lg bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-700 sm:grid">
             <span>Nombre</span><span>Área y versión</span><span>Estado</span>
           </div>
-          <ul className="m-0 list-none divide-y divide-solid divide-slate-200 p-0">
+          <ul className="m-0 list-none divide-y divide-slate-200 p-0">
             {matchingVersions.map((version) => (
               <li key={version.id} className="min-w-0">
                 <button type="button" disabled={!editable} onClick={() => onOpen(version)} aria-pressed={activeVersionId === version.id}

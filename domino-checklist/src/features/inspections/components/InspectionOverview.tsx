@@ -64,7 +64,7 @@ export function InspectionOverview({ attempts, showAllLink = false }: {
         </div>
         <p className="m-0 mt-2 text-sm text-slate-600">Resultados de esta consulta</p>
         {latest.length ? (
-          <ul className="m-0 mt-3 list-none divide-y divide-solid divide-slate-100 p-0">
+          <ul className="m-0 mt-3 list-none divide-y divide-slate-100 p-0">
             {latest.map((entry) => (
               <li key={entry.attemptId}>
                 <Link to={{ pathname: '/inspecciones', hash: `#${inspectionAttemptAnchor(entry.attemptId)}` }}
