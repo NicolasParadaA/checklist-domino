@@ -19,7 +19,7 @@ export function InspectionHistoryDetail({ client, attemptId }: {
   const attempt = result?.ok ? result.data : null
 
   return (
-    <article className="grid min-w-0 gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-slate-900 shadow-sm sm:p-6">
+    <article className="grid min-w-0 gap-4 wrap-anywhere rounded-2xl border border-solid border-slate-200 bg-white p-4 text-slate-900 shadow-sm sm:p-6">
       <p className="m-0">
         <Link to={{ pathname: INSPECTION_HISTORY_PATH, search: location.search }}
           className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-blue-700 no-underline hover:text-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2">

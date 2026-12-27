@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
   InspectionHistoryDetailClient,
   InspectionHistoryDetailResult,
@@ -8,17 +8,22 @@ import { isInspectionAttemptId } from '../model/inspectionHistoryNavigation'
 const MISSING: InspectionHistoryDetailResult = { ok: false, reason: 'missing' }
 const UNAVAILABLE: InspectionHistoryDetailResult = { ok: false, reason: 'unavailable' }
 
-type Read = {
+type Request = {
   client: InspectionHistoryDetailClient
   attemptId: string
   version: number
+}
+
+type Read = {
+  request: Request
   result: InspectionHistoryDetailResult
 }
 
 /**
- * Reads one exact attempt for the current client and attempt id. The stored
- * response is only exposed while it matches the requested client, id and retry
- * version, so navigation and service changes never show a previous attempt.
+ * Reads one exact attempt for the current client and attempt id. Each semantic
+ * transition and retry creates a fresh immutable request identity, and a stored
+ * response is only exposed while it belongs to the current request, so revisiting
+ * an earlier client, id or retry version never resurfaces a previous result.
  */
 export function useInspectionHistoryDetail(
   client: InspectionHistoryDetailClient,
@@ -28,27 +33,30 @@ export function useInspectionHistoryDetail(
   const [read, setRead] = useState<Read | null>(null)
   const retry = useCallback(() => setVersion((value) => value + 1), [])
   const valid = isInspectionAttemptId(attemptId)
+  const request = useMemo<Request | null>(
+    () => (valid ? { client, attemptId, version } : null),
+    [attemptId, client, valid, version],
+  )
 
   useEffect(() => {
-    if (!valid) return
+    if (!request) return
+    const currentRequest = request
     let active = true
     async function load() {
       let response: InspectionHistoryDetailResult
       try {
-        response = await client.read(attemptId)
+        response = await currentRequest.client.read(currentRequest.attemptId)
       } catch {
         response = UNAVAILABLE
       }
       if (!active) return
-      setRead({ client, attemptId, version, result: response })
+      setRead({ request: currentRequest, result: response })
     }
     void load()
     return () => { active = false }
-  }, [attemptId, client, valid, version])
+  }, [request])
 
-  if (!valid) return { result: MISSING, retry }
-  const current = read?.client === client && read.attemptId === attemptId && read.version === version
-    ? read
-    : null
+  if (!request) return { result: MISSING, retry }
+  const current = read?.request === request ? read : null
   return { result: current?.result, retry }
 }

@@ -102,6 +102,21 @@ describe('inspection history detail', () => {
     )
   })
 
+  it('keeps the loaded attempt without another read when the same request rerenders', async () => {
+    const read = vi.fn<InspectionHistoryDetailClient['read']>()
+      .mockResolvedValue({ ok: true, data: attempt })
+    const client = { read }
+    const view = renderDetail(client, idA)
+    expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+
+    view.rerenderDetail(client, idA)
+
+    expect(read).toHaveBeenCalledExactlyOnceWith(idA)
+    expect(screen.getByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+    expect(screen.getByText('Observación: Ajustar freno')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('shows the same nonrevealing state for an invalid path, missing and denied without invalid reads', async () => {
     const invalidRead = vi.fn<InspectionHistoryDetailClient['read']>()
     renderDetail({ read: invalidRead }, 'not-an-id', '/inspecciones/not-an-id')
@@ -176,6 +191,69 @@ describe('inspection history detail', () => {
     await act(async () => next.resolve({ ok: true, data: variant(idB, 'Bodega') }))
     expect(await screen.findByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+  })
+
+  it('shows loading instead of the previous result when returning to the same attempt after an invalid path', async () => {
+    const returning = deferred<InspectionHistoryDetailResult>()
+    const read = vi.fn<InspectionHistoryDetailClient['read']>()
+      .mockResolvedValueOnce({ ok: true, data: attempt })
+      .mockImplementationOnce(() => returning.promise)
+    const client = { read }
+    const view = renderDetail(client, idA)
+    expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+
+    view.rerenderDetail(client, 'not-an-id')
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(hiddenMessage)
+    expect(read).toHaveBeenCalledTimes(1)
+
+    view.rerenderDetail(client, idA)
+
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenNthCalledWith(2, idA)
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ajustar freno/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando inspección')
+
+    await act(async () => returning.resolve({ ok: true, data: variant(idA, 'Montacargas actualizado') }))
+    expect(await screen.findByRole('heading', { name: 'Montacargas actualizado' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+  })
+
+  it('hides the attempt when returning to it while another is pending and ignores the late response', async () => {
+    const otherPending = deferred<InspectionHistoryDetailResult>()
+    const returning = deferred<InspectionHistoryDetailResult>()
+    const read = vi.fn<InspectionHistoryDetailClient['read']>()
+      .mockResolvedValueOnce({ ok: true, data: attempt })
+      .mockImplementationOnce(() => otherPending.promise)
+      .mockImplementationOnce(() => returning.promise)
+    const client = { read }
+    const view = renderDetail(client, idA)
+    expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+
+    view.rerenderDetail(client, idB)
+    expect(read).toHaveBeenNthCalledWith(2, idB)
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando inspección')
+
+    view.rerenderDetail(client, idA)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(read).toHaveBeenNthCalledWith(3, idA)
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ajustar freno/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando inspección')
+
+    await act(async () => otherPending.resolve({ ok: true, data: variant(idB, 'Bodega') }))
+    expect(screen.queryByRole('heading', { name: 'Bodega' })).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando inspección')
+
+    await act(async () => returning.resolve({ ok: true, data: variant(idA, 'Montacargas renovado') }))
+    expect(await screen.findByRole('heading', { name: 'Montacargas renovado' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Bodega' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('ignores a late response for a previously requested attempt', async () => {
