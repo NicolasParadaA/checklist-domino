@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { historyDateBounds } from '../model/historyCalendar'
 import { InspectionHistoryPanel } from './InspectionHistoryPanel'
@@ -20,6 +20,7 @@ const attempt = (no: number, workerId = worker): InspectionHistoryAttempt => ({
   status: 'submitted', submittedAt: no === 1 ? '2026-01-10T15:00:00Z' : '2026-07-10T15:00:00Z',
 })
 const noResults = 'No hay inspecciones para los filtros seleccionados.'
+const invalidMessage = 'Los filtros del enlace no son válidos. Corrígelos o límpialos para consultar el historial.'
 
 function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
@@ -48,6 +49,21 @@ function LocationProbe() {
     <p data-testid="location">
       {`${location.pathname}${location.search}${location.hash}|${navigationType}`}
     </p>
+  )
+}
+
+function HistoryBack() {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => navigate(-1)}>Volver atrás</button>
+}
+
+function renderPanelWithControls(client: InspectionHistoryClient, path = '/inspecciones') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <InspectionHistoryPanel client={client} />
+      <LocationProbe />
+      <HistoryBack />
+    </MemoryRouter>,
   )
 }
 
@@ -83,7 +99,7 @@ describe('administrator inspection history', () => {
     expect(screen.queryByText(/Ajustar freno/)).not.toBeInTheDocument()
     expect(second.queryByText(/Conforme/)).not.toBeInTheDocument()
     expect(first.queryByText(/Conforme/)).not.toBeInTheDocument()
-    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles', workerId: worker })
   })
 
   it('summarizes only the loaded attempts and their evaluated responses without another read', async () => {
@@ -131,7 +147,7 @@ describe('administrator inspection history', () => {
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
       [afterMidnight, beforeMidnight].map(({ attemptId }) => `/inspecciones/${attemptId}?area=vehicles`),
     )
-    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles' })
     await user.click(reset())
     expect(await screen.findByText('No hay respuestas para graficar.')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Últimas inspecciones' })).queryByRole('link')).not.toBeInTheDocument()
@@ -171,7 +187,7 @@ describe('administrator inspection history', () => {
       expect(await screen.findByText(noResults)).toBeInTheDocument()
       expect(screen.queryByTestId('location')).not.toBeInTheDocument()
       expect(screen.getByRole('form', { name: 'Filtros del historial' })).toBeInTheDocument()
-      expect(list).toHaveBeenCalledExactlyOnceWith({})
+      expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles' })
     },
   )
 
@@ -257,6 +273,7 @@ describe('administrator inspection history', () => {
     expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: worker })).not.toBeInTheDocument()
     expect(screen.queryByText('private denial')).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(2)
     await user.click(reset())
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar el historial.')
     expect(screen.queryByText('private failure')).not.toBeInTheDocument()
@@ -264,6 +281,175 @@ describe('administrator inspection history', () => {
     expect(await screen.findByText(noResults)).toBeInTheDocument()
     expect(list).toHaveBeenNthCalledWith(3, {})
     expect(list).toHaveBeenNthCalledWith(4, {})
+  })
+
+  it('keeps unsaved drafts local and applies filters into the URL with filtered summary and links', async () => {
+    const filteredAttempt = attempt(1)
+    const list = vi.fn<InspectionHistoryClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [attempt(1), attempt(2)] })
+      .mockResolvedValueOnce({ ok: true, data: [filteredAttempt] })
+    const user = userEvent.setup()
+    renderPanelWithControls({ list })
+    expect(await screen.findAllByRole('article')).toHaveLength(2)
+    expect(screen.getByTestId('location')).toHaveTextContent('/inspecciones|POP')
+
+    change('Área', 'vehicles')
+    change('Trabajador', worker)
+    setDates('2026-01-10', '2026-01-11')
+    expect(screen.getByTestId('location')).toHaveTextContent('/inspecciones|POP')
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    expect(screen.getByLabelText('Área')).toHaveValue('vehicles')
+    expect(screen.getByLabelText('Trabajador')).toHaveValue(worker)
+    expect(screen.getByLabelText('Desde (fecha de Santiago)')).toHaveValue('2026-01-10')
+    expect(screen.getByLabelText('Hasta (fecha de Santiago)')).toHaveValue('2026-01-11')
+
+    await user.click(apply())
+    const search = `?area=vehicles&workerId=${worker}&fromDate=2026-01-10&toDate=2026-01-11`
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/inspecciones${search}|PUSH`))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    expect(list).toHaveBeenNthCalledWith(2, {
+      area: 'vehicles',
+      from: '2026-01-10T03:00:00.000Z',
+      to: '2026-01-12T03:00:00.000Z',
+      workerId: worker,
+    })
+    const article = await screen.findByRole('article')
+    expect(within(article).getByRole('link')).toHaveAttribute(
+      'href', `/inspecciones/${filteredAttempt.attemptId}${search}`,
+    )
+    const latest = screen.getByRole('region', { name: 'Últimas inspecciones' })
+    expect(within(latest).getByRole('link')).toHaveAttribute(
+      'href', `/inspecciones/${filteredAttempt.attemptId}${search}`,
+    )
+    const summary = screen.getByRole('region', { name: 'Resumen del historial' })
+    expect(within(summary).getByText('Intentos').nextElementSibling).toHaveTextContent(/^1$/)
+
+    change('Área', 'premises')
+    expect(screen.getByTestId('location')).toHaveTextContent(`/inspecciones${search}|PUSH`)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('restores direct-link filters, resets to the default URL, and restores the query on browser back', async () => {
+    const search = `?area=vehicles&workerId=${worker}&fromDate=2026-04-04&toDate=2026-04-04`
+    const list = vi.fn<InspectionHistoryClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [attempt(1)] })
+      .mockResolvedValueOnce({ ok: true, data: [attempt(1), attempt(2)] })
+      .mockResolvedValueOnce({ ok: true, data: [attempt(1)] })
+    const user = userEvent.setup()
+    renderPanelWithControls({ list }, `/inspecciones${search}`)
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent(`/inspecciones${search}|POP`)
+    expect(screen.getByLabelText('Área')).toHaveValue('vehicles')
+    expect(screen.getByLabelText('Trabajador')).toHaveValue(worker)
+    expect(screen.getByLabelText('Desde (fecha de Santiago)')).toHaveValue('2026-04-04')
+    expect(screen.getByLabelText('Hasta (fecha de Santiago)')).toHaveValue('2026-04-04')
+    expect(list).toHaveBeenCalledExactlyOnceWith({
+      area: 'vehicles',
+      workerId: worker,
+      from: '2026-04-04T03:00:00.000Z',
+      to: '2026-04-05T04:00:00.000Z',
+    })
+    const article = screen.getByRole('article')
+    expect(within(article).getByRole('link')).toHaveAttribute(
+      'href', `/inspecciones/${attempt(1).attemptId}${search}`,
+    )
+    expect(within(screen.getByRole('region', { name: 'Últimas inspecciones' })).getByRole('link'))
+      .toHaveAttribute('href', `/inspecciones/${attempt(1).attemptId}${search}`)
+
+    await user.click(reset())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/inspecciones|PUSH'))
+    expect(await screen.findAllByRole('article')).toHaveLength(2)
+    expect(list).toHaveBeenNthCalledWith(2, {})
+    expect(screen.getByLabelText('Área')).toHaveValue('')
+    expect(screen.getByLabelText('Trabajador')).toHaveValue('')
+    expect(screen.getByLabelText('Desde (fecha de Santiago)')).toHaveValue('')
+    expect(screen.getByLabelText('Hasta (fecha de Santiago)')).toHaveValue('')
+
+    change('Área', 'premises')
+    await user.click(screen.getByRole('button', { name: 'Volver atrás' }))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(`/inspecciones${search}|POP`))
+    expect(screen.getByLabelText('Área')).toHaveValue('vehicles')
+    expect(screen.getByLabelText('Trabajador')).toHaveValue(worker)
+    expect(screen.getByLabelText('Desde (fecha de Santiago)')).toHaveValue('2026-04-04')
+    expect(screen.getByLabelText('Hasta (fecha de Santiago)')).toHaveValue('2026-04-04')
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+    expect(list).toHaveBeenNthCalledWith(3, {
+      area: 'vehicles',
+      workerId: worker,
+      from: '2026-04-04T03:00:00.000Z',
+      to: '2026-04-05T04:00:00.000Z',
+    })
+  })
+
+  it('keeps the selected worker option on a filtered initial load without a roster', async () => {
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({ ok: true, data: [attempt(1)] })
+    renderPanel({ list }, `/inspecciones?workerId=${retiredWorker}`)
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledExactlyOnceWith({ workerId: retiredWorker })
+    expect(screen.getByLabelText('Trabajador')).toHaveValue(retiredWorker)
+    expect(screen.getByRole('option', { name: retiredWorker })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: worker })).not.toBeInTheDocument()
+  })
+
+  it('ignores unknown params without sending them and preserves the search on links', async () => {
+    const search = '?anio=2026&area=vehicles'
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({ ok: true, data: [attempt(1)] })
+    renderPanel({ list }, `/inspecciones${search}`)
+    expect(await screen.findByRole('article')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles' })
+    const article = screen.getByRole('article')
+    expect(within(article).getByRole('link')).toHaveAttribute(
+      'href', `/inspecciones/${attempt(1).attemptId}${search}`,
+    )
+    expect(within(screen.getByRole('region', { name: 'Últimas inspecciones' })).getByRole('link'))
+      .toHaveAttribute('href', `/inspecciones/${attempt(1).attemptId}${search}`)
+  })
+
+  it.each([
+    ['?area=unknown', invalidMessage],
+    ['?area=', invalidMessage],
+    ['?workerId=not-a-uuid', invalidMessage],
+    [`?workerId=${worker}&workerId=${worker}`, invalidMessage],
+    ['?area=vehicles&area=premises', invalidMessage],
+    ['?fromDate=2026-04-04&fromDate=2026-04-04', invalidMessage],
+    ['?fromDate=2026-02-30', 'Ingresa fechas válidas.'],
+    ['?fromDate=', 'Ingresa fechas válidas.'],
+    ['?fromDate=2026-09-07&toDate=2026-09-06', 'La fecha desde no puede ser posterior a la fecha hasta.'],
+  ])('rejects invalid query %s without listing until the settings are cleared', async (query, message) => {
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue(empty)
+    const user = userEvent.setup()
+    renderPanel({ list }, `/inspecciones${query}`)
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.queryByRole('form', { name: 'Filtros del historial' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
+    expect(await screen.findByText(noResults)).toBeInTheDocument()
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+  })
+
+  it('does not repeat a read when applying the same filter in canonical order', async () => {
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({ ok: true, data: [attempt(1)] })
+    const user = userEvent.setup()
+    renderPanelWithControls({ list }, `/inspecciones?workerId=${worker}&area=vehicles`)
+    expect(await screen.findAllByRole('article')).toHaveLength(1)
+    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles', workerId: worker })
+    await user.click(apply())
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(
+      `/inspecciones?area=vehicles&workerId=${worker}|PUSH`,
+    ))
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears an unsaved draft on reset without another list read', async () => {
+    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue(empty)
+    const user = userEvent.setup()
+    renderPanel({ list })
+    expect(await screen.findByText(noResults)).toBeInTheDocument()
+    change('Área', 'vehicles')
+    await user.click(reset())
+    expect(screen.getByLabelText('Área')).toHaveValue('')
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
   })
 
   it('rejects an impossible civil date instead of normalizing it to the next month', () => {

@@ -786,7 +786,7 @@ describe('AuthApp inspection history detail routes', () => {
 
     expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
     expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
-    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles', workerId: detailAttempt.workerId })
     expect(screen.getByText('Observación: Ajustar freno')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',

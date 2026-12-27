@@ -3,13 +3,7 @@ import { InputText } from 'primereact/inputtext'
 import { Message } from 'primereact/message'
 import { useId, type FormEvent } from 'react'
 import { AREA_LABELS, TEMPLATE_AREAS } from '../../../shared/kernel/workAreas'
-
-export type InspectionHistoryDraft = {
-  area: string
-  workerId: string
-  from: string
-  to: string
-}
+import type { InspectionHistoryDraft } from '../model/inspectionHistoryFilters'
 
 const CONTROL = 'p-inputtext p-component min-h-11 w-full min-w-0'
 
@@ -25,6 +19,9 @@ export function InspectionHistoryFilters({
   onReset: () => void
 }) {
   const filterId = useId()
+  const workerOptions = draft.workerId && !workerIds.includes(draft.workerId)
+    ? [draft.workerId, ...workerIds]
+    : workerIds
   return (
     <form aria-label="Filtros del historial" onSubmit={onApply}
       className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -43,7 +40,7 @@ export function InspectionHistoryFilters({
           <select id={`${filterId}-worker`} value={draft.workerId} className={CONTROL}
             onChange={(event) => onUpdate('workerId', event.target.value)}>
             <option value="">Todos los trabajadores</option>
-            {workerIds.map((id) => <option key={id} value={id}>{id}</option>)}
+            {workerOptions.map((id) => <option key={id} value={id}>{id}</option>)}
           </select>
         </div>
         <div className="grid min-w-0 content-start gap-1">

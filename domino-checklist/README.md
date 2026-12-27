@@ -170,7 +170,16 @@ sesión anterior. Los enlaces antiguos con `#inspection-attempt-<uuid>` en
 búsqueda; los hashes inválidos o no relacionados se ignoran.
 
 Podés filtrar por área, trabajador y rango de fechas civiles de Santiago. La fecha
-**Hasta** incluye todo el día indicado.
+**Hasta** incluye todo el día indicado. Los filtros aplicados se guardan en la URL como
+`area`, `workerId`, `fromDate` y `toDate` (fecha civil `AAAA-MM-DD`), por lo que al
+recargar, volver desde el detalle o navegar con el historial del navegador se restauran
+el formulario, la consulta exacta, el resumen y los enlaces filtrados. Escribir en el
+formulario no consulta ni cambia la URL hasta elegir **Aplicar filtros**; **Restablecer**
+limpia el filtro y la URL. Los parámetros desconocidos se ignoran y no llegan a la
+consulta. Si un parámetro conocido es inválido o está duplicado, no se consulta el
+historial: se muestra un mensaje correctivo en español con la acción **Limpiar filtros**
+hasta corregir la dirección. Si el trabajador filtrado no está en la lista cargada, su
+opción seleccionada se conserva en el selector.
 
 El resumen usa los mismos resultados cargados: número de intentos y respuestas conformes
 sobre el total de respuestas evaluadas. El gráfico agrupa las respuestas por fecha civil
