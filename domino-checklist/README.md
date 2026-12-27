@@ -1,15 +1,16 @@
 # PREVEO conectado — Checklist Dominó
 
 La aplicación de la demo usa una sola interfaz, **PREVEO**, con una ruta por sección:
-`/` (inicio), `/checklists`, `/asignaciones` e `/inspecciones` para administración y
-`/bandeja` para el trabajador. Las rutas conservan la sesión y el rol al recargar la
+`/` (inicio), `/checklists`, `/asignaciones`, `/inspecciones` e
+`/inspecciones/:attemptId` para administración y `/bandeja` para el trabajador. Las
+rutas conservan la sesión y el rol al recargar la
 página; el inicio del trabajador lleva a su bandeja y su navegación muestra solo **Mi bandeja**. Los datos operativos provienen del
 proyecto Supabase configurado; la interfaz no mezcla datos de ejemplo con plantillas,
 asignaciones ni inspecciones guardadas.
 
 | Rol | Qué puede hacer |
 | --- | --- |
-| Administrador | Buscar plantillas, editar y publicar versiones, asignar checklists y consultar el historial y su resumen. |
+| Administrador | Buscar plantillas, editar y publicar versiones, asignar checklists y consultar el historial, su resumen y el detalle de cada intento (solo lectura). |
 | Trabajador | Abrir su bandeja, completar un checklist asignado y comprobar el estado de un envío. |
 
 No hay registro público. La navegación muestra las secciones disponibles una vez
@@ -147,16 +148,35 @@ que cada uno ve solo sus asignaciones con la versión fijada y la etiqueta `Venc
 
 ## Historial de inspecciones (administrador)
 
-El historial muestra los intentos registrados con su versión, hora de Santiago,
-respuestas y observaciones originales. Podés filtrar por área, trabajador y rango de fechas
-civiles de Santiago. La fecha **Hasta** incluye todo el día indicado.
+El historial lista cada intento registrado como una tarjeta resumen seleccionable con
+título, versión, identificador del trabajador y hora de Santiago; la lista no muestra
+respuestas ni observaciones. Cada tarjeta y los enlaces de **Últimas inspecciones**
+abren la ruta canónica `/inspecciones/:attemptId` y conservan la búsqueda actual de la
+lista cuando corresponde.
+
+El detalle es de solo lectura y consulta únicamente el intento exacto de la URL, sin
+usar la lista como respaldo ni modificar intentos guardados. Muestra el título, área,
+número de intento, versión, trabajador y hora, además de las preguntas, respuestas y
+observaciones originales. El
+enlace **Volver al historial** lleva a `/inspecciones` con la misma búsqueda.
+
+La ruta de detalle solo se monta para un administrador con el servicio de historial
+disponible; un trabajador es redirigido sin consultar el historial ni el detalle. Un
+identificador inválido, inexistente o denegado muestra el mismo mensaje sin revelar si
+existe y no consulta la ruta inválida; si la lectura no está disponible, se ofrece
+**Reintentar**. Las lecturas pendientes o atrasadas no muestran un intento ni una
+sesión anterior. Los enlaces antiguos con `#inspection-attempt-<uuid>` en
+`/inspecciones` redirigen reemplazando la entrada a la URL canónica y conservan la
+búsqueda; los hashes inválidos o no relacionados se ignoran.
+
+Podés filtrar por área, trabajador y rango de fechas civiles de Santiago. La fecha
+**Hasta** incluye todo el día indicado.
 
 El resumen usa los mismos resultados cargados: número de intentos y respuestas conformes
 sobre el total de respuestas evaluadas. El gráfico agrupa las respuestas por fecha civil
 de Santiago y muestra hasta los siete días con actividad más recientes de la consulta.
-**Últimas inspecciones** lleva al detalle ya cargado, sin otra consulta. El resumen no mide
-cuántas asignaciones se completaron ni calcula cumplimiento por sucursal. Si no hay
-respuestas evaluadas, no se muestra un porcentaje ni un gráfico.
+El resumen no mide cuántas asignaciones se completaron ni calcula cumplimiento por
+sucursal. Si no hay respuestas evaluadas, no se muestra un porcentaje ni un gráfico.
 
 En un proyecto nuevo, el envío y el historial requieren las migraciones
 [004](supabase/migrations/202612090004_inspection_attempts.sql),

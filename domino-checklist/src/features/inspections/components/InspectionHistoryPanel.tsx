@@ -1,11 +1,14 @@
 import { Button } from 'primereact/button'
 import { Message } from 'primereact/message'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { useLocation } from 'react-router'
+import { useCallback, useState, type FormEvent } from 'react'
+import { Navigate, useLocation } from 'react-router'
 import { TEMPLATE_AREAS } from '../../../shared/kernel/workAreas'
 import type { InspectionHistoryClient, InspectionHistoryFilter } from '../api/inspectionHistoryClient'
 import { useInspectionHistory } from '../hooks/useInspectionHistory'
 import { historyDateBounds } from '../model/historyCalendar'
+import {
+  inspectionAttemptPath, legacyInspectionAttemptId,
+} from '../model/inspectionHistoryNavigation'
 import { InspectionHistoryAttemptCard } from './InspectionHistoryAttemptCard'
 import {
   InspectionHistoryFilters, type InspectionHistoryDraft,
@@ -17,7 +20,22 @@ const EMPTY: InspectionHistoryDraft = { area: '', workerId: '', from: '', to: ''
 
 export function InspectionHistoryPanel({ client }: { client: InspectionHistoryClient }) {
   const location = useLocation()
-  const focusedHash = useRef<string | null>(null)
+  const legacyAttemptId = legacyInspectionAttemptId(location.hash)
+  if (legacyAttemptId) {
+    return (
+      <Navigate
+        to={{ pathname: inspectionAttemptPath(legacyAttemptId), search: location.search }}
+        replace
+      />
+    )
+  }
+  return <InspectionHistoryList client={client} search={location.search} />
+}
+
+function InspectionHistoryList({ client, search }: {
+  client: InspectionHistoryClient
+  search: string
+}) {
   const [draft, setDraft] = useState<InspectionHistoryDraft>(EMPTY)
   const [filter, setFilter] = useState<InspectionHistoryFilter>({})
   const [validation, setValidation] = useState('')
@@ -25,16 +43,6 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
     setDraft((current) => ({ ...current, workerId: '' }))
   }, [])
   const { result, workerIds, retry } = useInspectionHistory(client, filter, clearWorkerId)
-
-  useEffect(() => {
-    const hash = location.hash
-    if (!result?.ok || !hash.startsWith('#inspection-attempt-') || focusedHash.current === hash) return
-    const target = document.getElementById(hash.slice(1))
-    if (!target) return
-    focusedHash.current = hash
-    target.focus({ preventScroll: true })
-    target.scrollIntoView?.({ block: 'start' })
-  }, [location.hash, result])
 
   function update(key: keyof InspectionHistoryDraft, value: string) {
     setDraft((current) => ({ ...current, [key]: value }))
@@ -70,7 +78,7 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
       {result?.ok && (
         <>
           <HistorySummary attempts={result.data} />
-          <InspectionOverview attempts={result.data} />
+          <InspectionOverview attempts={result.data} search={search} />
         </>
       )}
       <InspectionHistoryFilters
@@ -93,7 +101,7 @@ export function InspectionHistoryPanel({ client }: { client: InspectionHistoryCl
         <p role="status">No hay inspecciones para los filtros seleccionados.</p>
       )}
       {result?.ok && result.data.map((attempt) => (
-        <InspectionHistoryAttemptCard key={attempt.attemptId} attempt={attempt} />
+        <InspectionHistoryAttemptCard key={attempt.attemptId} attempt={attempt} search={search} />
       ))}
       <p className="m-0 text-sm text-slate-600">Próximamente: indicadores por sucursal, hallazgos y acciones, metas y comparaciones por período.</p>
     </section>

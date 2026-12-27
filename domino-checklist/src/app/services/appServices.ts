@@ -4,6 +4,7 @@ import {
   createInspectionHistoryClient,
   createInspectionsClient,
   type InspectionHistoryClient,
+  type InspectionHistoryDetailClient,
   type InspectionsClient,
 } from '../../features/inspections'
 import { createTemplatesClient, type TemplatesClient } from '../../features/templates'
@@ -18,7 +19,7 @@ export type AppServices = {
   readonly templates?: TemplatesClient
   readonly assignments?: AssignmentsClient
   readonly inspections?: InspectionsClient
-  readonly inspectionHistory?: InspectionHistoryClient
+  readonly inspectionHistory?: InspectionHistoryClient & InspectionHistoryDetailClient
 }
 
 export type CreateAppServices = (config: SupabaseConfig) => AppServices

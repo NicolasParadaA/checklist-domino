@@ -42,7 +42,7 @@ describe('administrator inspection home', () => {
     const latest = screen.getByRole('region', { name: 'Últimas inspecciones' })
     expect(within(latest).getByRole('link', { name: /Montacargas · intento 1/ })).toHaveAttribute(
       'href',
-      `/inspecciones#inspection-attempt-${attempt.attemptId}`,
+      `/inspecciones/${attempt.attemptId}`,
     )
     expect(screen.getByRole('link', { name: 'Ver todas' })).toHaveAttribute('href', '/inspecciones')
     expect(screen.queryByRole('form', { name: 'Filtros del historial' })).not.toBeInTheDocument()

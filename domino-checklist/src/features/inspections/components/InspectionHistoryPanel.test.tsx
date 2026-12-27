@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { historyDateBounds } from '../model/historyCalendar'
 import { InspectionHistoryPanel } from './InspectionHistoryPanel'
@@ -33,7 +33,7 @@ function setDates(from: string, to: string) {
 const apply = () => screen.getByRole('button', { name: 'Aplicar filtros' })
 const reset = () => screen.getByRole('button', { name: 'Restablecer' })
 
-function renderPanel(client: InspectionHistoryClient, path = '/') {
+function renderPanel(client: InspectionHistoryClient, path = '/inspecciones') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <InspectionHistoryPanel client={client} />
@@ -41,26 +41,48 @@ function renderPanel(client: InspectionHistoryClient, path = '/') {
   )
 }
 
+function LocationProbe() {
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  return (
+    <p data-testid="location">
+      {`${location.pathname}${location.search}${location.hash}|${navigationType}`}
+    </p>
+  )
+}
+
 describe('administrator inspection history', () => {
-  it('keeps both same-assignment snapshots in order and displays Santiago time and original details', async () => {
+  it('keeps both same-assignment snapshots as summary-only clickable articles with current search', async () => {
+    const firstAttempt = attempt(1)
+    const secondAttempt = attempt(2)
     const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({
-      ok: true, data: [attempt(2), attempt(1)],
+      ok: true, data: [secondAttempt, firstAttempt],
     })
-    renderPanel({ list })
+    renderPanel({ list }, `/inspecciones?workerId=${worker}&area=vehicles`)
     const articles = await screen.findAllByRole('article')
     expect(articles).toHaveLength(2)
     const second = within(articles[0])
     const first = within(articles[1])
     expect(second.getByRole('heading')).toHaveTextContent('intento 2')
-    expect(second.getByText('Freno: Conforme')).toBeInTheDocument()
-    expect(second.getByText('Observación: Cambiar baliza')).toBeInTheDocument()
+    expect(second.getByRole('link')).toHaveAttribute(
+      'href',
+      `/inspecciones/${secondAttempt.attemptId}?workerId=${worker}&area=vehicles`,
+    )
+    expect(second.getByText('Versión de la plantilla: v3')).toBeInTheDocument()
+    expect(second.getByText(`Autor: ${worker}`)).toBeInTheDocument()
     expect(second.getByText(/Enviada: .*11:00.*Santiago/)).toBeInTheDocument()
     expect(first.getByRole('heading')).toHaveTextContent('intento 1')
+    expect(first.getByRole('link')).toHaveAttribute(
+      'href',
+      `/inspecciones/${firstAttempt.attemptId}?workerId=${worker}&area=vehicles`,
+    )
     expect(first.getByText('Versión de la plantilla: v3')).toBeInTheDocument()
     expect(first.getByText(`Autor: ${worker}`)).toBeInTheDocument()
-    expect(first.getByText('Freno: No conforme')).toBeInTheDocument()
-    expect(first.getByText('Observación: Ajustar freno')).toBeInTheDocument()
     expect(first.getByText(/Enviada: .*12:00.*Santiago/)).toBeInTheDocument()
+    expect(screen.queryByText(/Cambiar baliza/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Ajustar freno/)).not.toBeInTheDocument()
+    expect(second.queryByText(/Conforme/)).not.toBeInTheDocument()
+    expect(first.queryByText(/Conforme/)).not.toBeInTheDocument()
     expect(list).toHaveBeenCalledExactlyOnceWith({})
   })
 
@@ -93,39 +115,65 @@ describe('administrator inspection history', () => {
     expect(list).toHaveBeenLastCalledWith({})
   })
 
-  it('charts the loaded answers by Santiago day and links the displayed recent attempts', async () => {
+  it('charts the loaded answers by Santiago day and links the displayed recent attempts canonically', async () => {
     const beforeMidnight = { ...attempt(1), submittedAt: '2026-07-11T03:50:00Z' }
     const afterMidnight = { ...attempt(2), submittedAt: '2026-07-11T04:10:00Z' }
     const list = vi.fn<InspectionHistoryClient['list']>()
       .mockResolvedValueOnce({ ok: true, data: [afterMidnight, beforeMidnight] })
       .mockResolvedValueOnce(empty)
-    renderPanel({ list })
+    const user = userEvent.setup()
+    renderPanel({ list }, '/inspecciones?area=vehicles')
     const activity = await screen.findByRole('figure', { name: 'Actividad de inspecciones' })
     expect(within(activity).getByText('10 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
     expect(within(activity).getByText('11 de julio: 1 conforme, 1 no conforme')).toBeInTheDocument()
     const latest = screen.getByRole('region', { name: 'Últimas inspecciones' })
     const links = within(latest).getAllByRole('link')
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
-      [afterMidnight, beforeMidnight].map(({ attemptId }) => `/inspecciones#inspection-attempt-${attemptId}`),
+      [afterMidnight, beforeMidnight].map(({ attemptId }) => `/inspecciones/${attemptId}?area=vehicles`),
     )
-    expect(links[0]).toHaveAttribute('href', `/inspecciones#inspection-attempt-${afterMidnight.attemptId}`)
-    const articles = screen.getAllByRole('article')
-    expect(document.getElementById(`inspection-attempt-${afterMidnight.attemptId}`)).toBe(articles[0])
-    await userEvent.click(links[0])
-    expect(articles[0]).toHaveFocus()
     expect(list).toHaveBeenCalledExactlyOnceWith({})
-    await userEvent.click(reset())
+    await user.click(reset())
     expect(await screen.findByText('No hay respuestas para graficar.')).toBeInTheDocument()
     expect(within(screen.getByRole('region', { name: 'Últimas inspecciones' })).queryByRole('link')).not.toBeInTheDocument()
     expect(list).toHaveBeenCalledTimes(2)
   })
 
-  it('focuses the requested attempt after opening its inspection deep link', async () => {
+  it('redirects a legacy attempt hash to the canonical detail URL with replace and current search', async () => {
     const target = attempt(1)
-    const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue({ ok: true, data: [attempt(2), target] })
-    renderPanel({ list }, `/inspecciones#inspection-attempt-${target.attemptId}`)
-    await waitFor(() => expect(document.getElementById(`inspection-attempt-${target.attemptId}`)).toHaveFocus())
+    const list = vi.fn<InspectionHistoryClient['list']>()
+    render(
+      <MemoryRouter initialEntries={[
+        `/inspecciones?workerId=${worker}&area=vehicles#inspection-attempt-${target.attemptId}`,
+      ]}>
+        <Routes>
+          <Route path="/inspecciones" element={<InspectionHistoryPanel client={{ list }} />} />
+          <Route path="/inspecciones/:attemptId" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTestId('location')).toHaveTextContent(
+      `/inspecciones/${target.attemptId}?workerId=${worker}&area=vehicles|REPLACE`,
+    )
+    expect(list).not.toHaveBeenCalled()
   })
+
+  it.each(['#inspection-attempt-not-an-id', `#inspection-attempt-${worker}x`, `#other-${worker}`])(
+    'ignores invalid or unrelated legacy hash %s', async (hash) => {
+      const list = vi.fn<InspectionHistoryClient['list']>().mockResolvedValue(empty)
+      render(
+        <MemoryRouter initialEntries={[`/inspecciones?area=vehicles${hash}`]}>
+          <Routes>
+            <Route path="/inspecciones" element={<InspectionHistoryPanel client={{ list }} />} />
+            <Route path="/inspecciones/:attemptId" element={<LocationProbe />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+      expect(await screen.findByText(noResults)).toBeInTheDocument()
+      expect(screen.queryByTestId('location')).not.toBeInTheDocument()
+      expect(screen.getByRole('form', { name: 'Filtros del historial' })).toBeInTheDocument()
+      expect(list).toHaveBeenCalledExactlyOnceWith({})
+    },
+  )
 
   it('applies explicit filters, retains historical workers, and resets to an unfiltered read', async () => {
     const unfiltered = { ok: true, data: [attempt(1), attempt(2, retiredWorker)] } as const

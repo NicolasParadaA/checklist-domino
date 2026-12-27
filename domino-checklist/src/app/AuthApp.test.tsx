@@ -2,7 +2,13 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { InspectionHistoryClient, InspectionHistoryResult, InspectionsClient } from '../features/inspections'
+import type {
+  InspectionHistoryAttempt,
+  InspectionHistoryClient,
+  InspectionHistoryDetailClient,
+  InspectionHistoryResult,
+  InspectionsClient,
+} from '../features/inspections'
 import type { SupabaseConfigResult } from '../shared/config/supabaseConfig'
 import { createFakeAuthClient, type FakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
@@ -109,7 +115,8 @@ describe('AuthApp sign-in and role view', () => {
     })
     let finish!: (result: InspectionHistoryResult) => void
     const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
-    renderApp(configured, { auth: fake, inspectionHistory: { list } }, '/inspecciones')
+    const read = vi.fn<InspectionHistoryDetailClient['read']>()
+    renderApp(configured, { auth: fake, inspectionHistory: { list, read } }, '/inspecciones')
     const heading = { name: 'Historial de inspecciones' }
     const history = await screen.findByRole('heading', heading)
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
@@ -133,6 +140,7 @@ describe('AuthApp sign-in and role view', () => {
     expect(screen.queryByRole('link', { name: heading.name })).not.toBeInTheDocument()
     expect(screen.queryByText(/Registro tardío/)).not.toBeInTheDocument()
     expect(list).toHaveBeenCalledTimes(1)
+    expect(read).not.toHaveBeenCalled()
   })
 
   it('mounts the template editor only for the confirmed administrator, not the next worker session', async () => {
@@ -230,7 +238,10 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, { auth: fake, templates, assignments, inspectionHistory: { list: historyList } })
+    renderApp(configured, {
+      auth: fake, templates, assignments,
+      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
+    })
 
     await screen.findByRole('region', { name: 'Resumen del historial' })
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
@@ -291,7 +302,10 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, { auth: fake, assignments, inspectionHistory: { list: historyList } }, '/inspecciones')
+    renderApp(configured, {
+      auth: fake, assignments,
+      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
+    }, '/inspecciones')
 
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('aria-current', 'page')
@@ -320,7 +334,10 @@ describe('AuthApp section routes', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, { auth: fake, assignments, inspectionHistory: { list: historyList } }, '/bandeja')
+    renderApp(configured, {
+      auth: fake, assignments,
+      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
+    }, '/bandeja')
 
     expect(await screen.findByRole('region', { name: 'Resumen del historial' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
@@ -419,7 +436,10 @@ describe('AuthApp session lifecycle', () => {
       listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
     }
     const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, { auth: fake, templates, assignments, inspectionHistory: { list: historyList } }, '/checklists')
+    renderApp(configured, {
+      auth: fake, templates, assignments,
+      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
+    }, '/checklists')
 
     const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
     const templatesRegion = screen.getByRole('region', { name: 'Biblioteca de checklists' })
@@ -723,5 +743,170 @@ describe('AuthApp worker inspection reads', () => {
     expect(within(row).getByText('Vencida')).toBeInTheDocument()
     expect(listMine).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: /^Abrir / })).not.toBeInTheDocument()
+  })
+})
+
+describe('AuthApp inspection history detail routes', () => {
+  const detailAttempt: InspectionHistoryAttempt = {
+    workerId: '44444444-4444-4444-8444-444444444444',
+    assignmentId: '99999999-9999-4999-8999-999999999999',
+    attemptId: '11111111-1111-4111-8111-111111111111',
+    attemptNo: 1,
+    templateVersionId: '22222222-2222-4222-8222-222222222222',
+    title: 'Montacargas',
+    area: 'vehicles',
+    version: 3,
+    items: ['Baliza', 'Freno'],
+    answers: [
+      { result: 'conforme', observation: null },
+      { result: 'no_conforme', observation: 'Ajustar freno' },
+    ],
+    status: 'submitted',
+    submittedAt: '2026-01-10T15:00:00Z',
+  }
+  const adminAuth = () => createFakeAuthClient({
+    initialSessionUser: { id: 'user-a' },
+    profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+  })
+
+  it('opens the canonical detail from a summary article and keeps list search on navigation and back', async () => {
+    const fake = adminAuth()
+    const list = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [detailAttempt] }))
+    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
+    const search = `?workerId=${detailAttempt.workerId}&area=vehicles`
+    renderApp(configured, { auth: fake, inspectionHistory: { list, read } }, `/inspecciones${search}`)
+
+    const article = await screen.findByRole('article')
+    expect(within(article).queryByText(/Ajustar freno/)).not.toBeInTheDocument()
+    const link = within(article).getByRole('link')
+    expect(link).toHaveAttribute('href', `/inspecciones/${detailAttempt.attemptId}${search}`)
+
+    const user = userEvent.setup()
+    await user.click(link)
+
+    expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
+    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    expect(screen.getByText('Observación: Ajustar freno')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
+      'href',
+      `/inspecciones${search}`,
+    )
+  })
+
+  it('loads an administrator direct detail entry by exact id without reading the list', async () => {
+    const fake = adminAuth()
+    const list = vi.fn<InspectionHistoryClient['list']>()
+    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
+    renderApp(
+      configured,
+      { auth: fake, inspectionHistory: { list, read } },
+      `/inspecciones/${detailAttempt.attemptId}?area=vehicles`,
+    )
+
+    const detailRegion = await screen.findByRole('region', { name: 'Detalle de inspección' })
+    expect(await within(detailRegion).findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+    expect(within(detailRegion).getByText('Freno: No conforme')).toBeInTheDocument()
+    expect(within(detailRegion).getByText('Observación: Ajustar freno')).toBeInTheDocument()
+    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
+      'href',
+      '/inspecciones?area=vehicles',
+    )
+    expect(screen.queryByRole('form')).not.toBeInTheDocument()
+  })
+
+  it('redirects an old attempt hash on the history route to its canonical detail with search preserved', async () => {
+    const fake = adminAuth()
+    const list = vi.fn<InspectionHistoryClient['list']>()
+    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
+    renderApp(
+      configured,
+      { auth: fake, inspectionHistory: { list, read } },
+      `/inspecciones?workerId=${detailAttempt.workerId}#inspection-attempt-${detailAttempt.attemptId}`,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
+    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
+    expect(list).not.toHaveBeenCalled()
+    expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
+      'href',
+      `/inspecciones?workerId=${detailAttempt.workerId}`,
+    )
+  })
+
+  it('redirects a worker away from the detail route without reading history or detail', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-b' },
+      profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
+    })
+    const list = vi.fn<InspectionHistoryClient['list']>()
+    const read = vi.fn<InspectionHistoryDetailClient['read']>()
+    const assignments = {
+      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
+      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
+      create: vi.fn(),
+      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
+    }
+    renderApp(
+      configured,
+      { auth: fake, assignments, inspectionHistory: { list, read } },
+      `/inspecciones/${detailAttempt.attemptId}`,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Detalle de inspección' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
+    expect(list).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('does not mount the detail route for an administrator without history capability', async () => {
+    const fake = adminAuth()
+    renderApp(configured, { auth: fake }, `/inspecciones/${detailAttempt.attemptId}`)
+
+    expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Detalle de inspección' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+  })
+
+  it('never shows a previous administrator session detail result to the next session', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: {
+        'user-a': { status: 'resolved', role: 'admin' },
+        'user-b': { status: 'resolved', role: 'admin' },
+      },
+    })
+    const pending: Array<{
+      resolve: (result: Awaited<ReturnType<InspectionHistoryDetailClient['read']>>) => void
+    }> = []
+    const read = vi.fn<InspectionHistoryDetailClient['read']>(
+      () => new Promise((resolve) => { pending.push({ resolve }) }),
+    )
+    const list = vi.fn<InspectionHistoryClient['list']>()
+    renderApp(
+      configured,
+      { auth: fake, inspectionHistory: { list, read } },
+      `/inspecciones/${detailAttempt.attemptId}`,
+    )
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+
+    act(() => fake.emitSession({ id: 'user-b' }))
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(pending).toHaveLength(2)
+
+    await act(async () => pending[1].resolve({
+      ok: true, data: { ...detailAttempt, title: 'Bodega' },
+    }))
+    expect(await screen.findByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
+
+    await act(async () => pending[0].resolve({
+      ok: true, data: detailAttempt,
+    }))
+    expect(screen.getByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(list).not.toHaveBeenCalled()
   })
 })

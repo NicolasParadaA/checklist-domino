@@ -1,5 +1,6 @@
 export { InspectionDetail, type InspectionSubmission } from './components/InspectionDetail'
 export { InspectionForm } from './components/InspectionForm'
+export { InspectionHistoryDetail } from './components/InspectionHistoryDetail'
 export { InspectionHome } from './components/InspectionHome'
 export { InspectionHistoryPanel } from './components/InspectionHistoryPanel'
 export { InspectionOverview } from './components/InspectionOverview'
