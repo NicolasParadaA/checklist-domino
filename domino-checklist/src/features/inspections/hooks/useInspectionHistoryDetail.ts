@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type {
   InspectionHistoryDetailClient,
   InspectionHistoryDetailResult,
@@ -9,9 +9,8 @@ const MISSING: InspectionHistoryDetailResult = { ok: false, reason: 'missing' }
 const UNAVAILABLE: InspectionHistoryDetailResult = { ok: false, reason: 'unavailable' }
 
 type Request = {
-  client: InspectionHistoryDetailClient
-  attemptId: string
-  version: number
+  readonly client: InspectionHistoryDetailClient
+  readonly attemptId: string
 }
 
 type Read = {
@@ -29,34 +28,32 @@ export function useInspectionHistoryDetail(
   client: InspectionHistoryDetailClient,
   attemptId: string,
 ) {
-  const [version, setVersion] = useState(0)
+  const [request, setRequest] = useState<Request>(() => ({ client, attemptId }))
   const [read, setRead] = useState<Read | null>(null)
-  const retry = useCallback(() => setVersion((value) => value + 1), [])
-  const valid = isInspectionAttemptId(attemptId)
-  const request = useMemo<Request | null>(
-    () => (valid ? { client, attemptId, version } : null),
-    [attemptId, client, valid, version],
-  )
+  const retry = useCallback(() => setRequest((current) => ({ ...current })), [])
 
   useEffect(() => {
-    if (!request) return
-    const currentRequest = request
+    if (!isInspectionAttemptId(request.attemptId)) return
     let active = true
     async function load() {
       let response: InspectionHistoryDetailResult
       try {
-        response = await currentRequest.client.read(currentRequest.attemptId)
+        response = await request.client.read(request.attemptId)
       } catch {
         response = UNAVAILABLE
       }
       if (!active) return
-      setRead({ request: currentRequest, result: response })
+      setRead({ request, result: response })
     }
     void load()
     return () => { active = false }
   }, [request])
 
-  if (!request) return { result: MISSING, retry }
-  const current = read?.request === request ? read : null
-  return { result: current?.result, retry }
+  if (request.client !== client || request.attemptId !== attemptId) {
+    // React retries this render before committing. Do not expose the old read meanwhile.
+    setRequest({ client, attemptId })
+    return { result: undefined, retry }
+  }
+  if (!isInspectionAttemptId(attemptId)) return { result: MISSING, retry }
+  return { result: read?.request === request ? read.result : undefined, retry }
 }
