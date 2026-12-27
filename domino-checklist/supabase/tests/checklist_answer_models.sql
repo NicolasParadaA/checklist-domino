@@ -232,15 +232,13 @@ begin
     raise exception 'A sidecar was added to a published version';
   exception when sqlstate '55000' then null; end;
 
-  -- The sidecar stays editable on the draft and becomes immutable with its parent.
-  perform set_config('request.jwt.claim.sub', admin_id::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
-  set local role authenticated;
-  saved := public.checklist_template_publish(template_id, v2_id);
-  if saved.published_at is null then
-    raise exception 'Publishing a draft with an answer model failed';
+  -- Seed a published parent in this disposable fixture to test sidecar immutability.
+  -- The legacy publish RPC never publishes a v2 draft; checklist_v2_drafts tests that gate.
+  update public.checklist_template_versions
+    set published_at = clock_timestamp() where id = v2_id and published_at is null;
+  if not found then
+    raise exception 'Expected a draft parent for the published-sidecar fixture';
   end if;
-  reset role;
 
   select to_jsonb(m) into before_model
     from public.checklist_template_answer_models m where m.version_id = v2_id;
