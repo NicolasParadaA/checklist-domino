@@ -9,6 +9,8 @@ export {
   type InspectionHistoryAnswer,
   type InspectionHistoryAttempt,
   type InspectionHistoryClient,
+  type InspectionHistoryDetailClient,
+  type InspectionHistoryDetailResult,
   type InspectionHistoryFilter,
   type InspectionHistoryResult,
 } from './api/inspectionHistoryClient'

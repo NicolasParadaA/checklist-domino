@@ -37,9 +37,18 @@ export type InspectionHistoryClient = {
   list(filter?: InspectionHistoryFilter): Promise<InspectionHistoryResult>
 }
 
+export type InspectionHistoryDetailResult =
+  | { readonly ok: true; readonly data: InspectionHistoryAttempt }
+  | { readonly ok: false; readonly reason: 'missing' | 'unauthorized' | 'unavailable' }
+
+export type InspectionHistoryDetailClient = {
+  read(attemptId: string): Promise<InspectionHistoryDetailResult>
+}
+
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
 const DENIED = { ok: false, reason: 'unauthorized', message: 'No tienes permiso para consultar este historial.' } as const
 const UNAVAILABLE = { ok: false, reason: 'unavailable', message: 'No se pudo cargar el historial. Inténtalo de nuevo.' } as const
+const EXACT_READ_LIMIT = 2
 
 function identifier(value: unknown): value is string {
   return typeof value === 'string' && UUID_PATTERN.test(value)
@@ -77,8 +86,30 @@ function parseAttempt(row: unknown): InspectionHistoryAttempt | null {
   }
 }
 
-export function createInspectionHistoryClient(client: SupabaseClient): InspectionHistoryClient {
+export function createInspectionHistoryClient(
+  client: SupabaseClient,
+): InspectionHistoryClient & InspectionHistoryDetailClient {
   return {
+    async read(attemptId) {
+      if (typeof attemptId !== 'string' || !UUID_PATTERN.test(attemptId)) return { ok: false, reason: 'missing' }
+      const normalizedId = attemptId.toLowerCase()
+      try {
+        const { data, error } = await client
+          .rpc('checklist_inspection_history', {
+            p_area: null, p_from: null, p_to: null, p_worker_id: null,
+          })
+          .eq('attempt_id', normalizedId)
+          .limit(EXACT_READ_LIMIT)
+        if (error) return { ok: false, reason: error.code === '42501' ? 'unauthorized' : 'unavailable' }
+        if (Array.isArray(data) && data.length === 0) return { ok: false, reason: 'missing' }
+        const attempt = Array.isArray(data) && data.length === 1 ? parseAttempt(data[0]) : null
+        if (!attempt || attempt.attemptId.toLowerCase() !== normalizedId) return { ok: false, reason: 'unavailable' }
+        return { ok: true, data: { ...attempt, attemptId: normalizedId } }
+      } catch {
+        return { ok: false, reason: 'unavailable' }
+      }
+    },
+
     async list(filter = {}) {
       try {
         const args = {

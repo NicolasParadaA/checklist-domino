@@ -20,6 +20,8 @@ const row = {
 const unavailable = {
   ok: false, reason: 'unavailable', message: 'No se pudo cargar el historial. Inténtalo de nuevo.',
 }
+const missing = { ok: false, reason: 'missing' }
+const detailUnavailable = { ok: false, reason: 'unavailable' }
 
 function setup(body: unknown, status = 200) {
   const size = Array.isArray(body) ? body.length : 0
@@ -138,5 +140,94 @@ describe('inspection history client', () => {
     fetch.mockRejectedValueOnce(new TypeError('private transport detail'))
     await expect(client.list()).resolves.toEqual(unavailable)
     expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('inspection history exact read', () => {
+  const mixedCaseId = 'ABCDEF12-3456-4789-8ABC-DEF012345678'
+  const normalizedId = mixedCaseId.toLowerCase()
+  const parsedAttempt = {
+    workerId, assignmentId, attemptId: normalizedId, attemptNo: 1,
+    templateVersionId: versionId, title: 'Montacargas', area: 'vehicles', version: 2,
+    items: ['Baliza', 'Cinturón'],
+    answers: [
+      { result: 'conforme', observation: null },
+      { result: 'no_conforme', observation: 'Hebilla vencida' },
+    ],
+    status: 'submitted', submittedAt,
+  }
+
+  it('reads one exact attempt with null filters and a lowercased id bounded to two rows', async () => {
+    const { client, fetch } = setup([{ ...row, attempt_id: mixedCaseId }])
+    await expect(client.read(mixedCaseId)).resolves.toEqual({ ok: true, data: parsedAttempt })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, request] = fetch.mock.calls[0]
+    const parsed = new URL(String(url))
+    expect(parsed.pathname).toBe('/rest/v1/rpc/checklist_inspection_history')
+    expect(parsed.searchParams.get('attempt_id')).toBe(`eq.${normalizedId}`)
+    expect(parsed.searchParams.get('limit')).toBe('2')
+    expect(request?.method).toBe('POST')
+    expect(JSON.parse(String(request?.body))).toEqual({
+      p_area: null, p_from: null, p_to: null, p_worker_id: null,
+    })
+  })
+
+  it('reports an authorized empty result as missing', async () => {
+    const { client, fetch } = setup([])
+    await expect(client.read(attemptId)).resolves.toEqual(missing)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get('attempt_id')).toBe(
+      `eq.${attemptId}`,
+    )
+  })
+
+  it('maps a malformed id to missing without any network request', async () => {
+    const { client, fetch } = setup([])
+    const invalid = [
+      '', 'not-an-id', `${attemptId}0`, ` ${attemptId}`,
+      '11111111-1111-4111-8111-11111111111g', null, undefined, 42,
+    ]
+    for (const value of invalid) {
+      await expect(client.read(value as string)).resolves.toEqual(missing)
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('reports 42501 as the existing authorization denial without a retry', async () => {
+    const { client, fetch } = setup({ code: '42501', message: 'private backend detail' }, 403)
+    await expect(client.read(attemptId)).resolves.toEqual({ ok: false, reason: 'unauthorized' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails closed on exact read RPC and transport errors without raw details', async () => {
+    const { client, fetch } = setup({ code: 'XX000', message: 'private backend detail' }, 500)
+    await expect(client.read(attemptId)).resolves.toEqual(detailUnavailable)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    fetch.mockRejectedValueOnce(new TypeError('private transport detail'))
+    await expect(client.read(attemptId)).resolves.toEqual(detailUnavailable)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('fails closed on foreign, malformed, duplicate or unexpected exact-read rows', async () => {
+    const foreign = '55555555-5555-4555-8555-555555555555'
+    const bodies: unknown[] = [
+      [{ ...row, attempt_id: foreign }],
+      [{ ...row, attempt_id: 'not-an-id' }],
+      [{ ...row, answers: [row.answers[0]] }],
+      [{ ...row, status: 'pending' }],
+      [{ ...row, area: 'office' }],
+      [row, row],
+      [row, { ...row, attempt_id: foreign }],
+      [row, row, row],
+      [null],
+      [{}],
+      row,
+      null,
+    ]
+    for (const body of bodies) {
+      const { client, fetch } = setup(body)
+      await expect(client.read(attemptId)).resolves.toEqual(detailUnavailable)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
   })
 })
