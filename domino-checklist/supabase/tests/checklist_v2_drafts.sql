@@ -114,7 +114,7 @@ begin
   end if;
 
   -- Clone a published v1 into a new v2 draft, preserving the published row.
-  payload := public.checklist_template_v2_save_draft(v1_template, v1_id, 'Legacy v2', 'vehicles', definition);
+  payload := public.checklist_template_v2_save_draft(v1_template, v1_id, 'Legacy v2', 'vehicles', definition, null, null);
   clone_from_v1 := (payload ->> 'id')::uuid;
   if clone_from_v1 is null or clone_from_v1 = v1_id
     or (payload ->> 'template_id')::uuid is distinct from v1_template
@@ -140,7 +140,8 @@ begin
 
   -- Editing the same v2 draft reuses its id and stores the exact edited definition.
   payload := public.checklist_template_v2_save_draft(
-    v1_template, clone_from_v1, 'Legacy v2 rev', 'premises', edited_definition
+    v1_template, clone_from_v1, 'Legacy v2 rev', 'premises', edited_definition,
+    (clone_payload ->> 'draft_revision')::uuid, null
   );
   if (payload ->> 'id')::uuid is distinct from clone_from_v1
     or payload ->> 'version' is distinct from '2'
@@ -157,7 +158,10 @@ begin
   clone_payload := payload;
 
   -- Brand-new v2 template insert, edit and reload; overrides keep informative/full rules.
-  payload := public.checklist_template_v2_save_draft(null, null, 'Nueva v2', 'prevention', definition);
+  payload := public.checklist_template_v2_save_draft(
+    null, null, 'Nueva v2', 'prevention', definition, null,
+    '90000000-0000-4000-8000-000000000001'
+  );
   v2_template := (payload ->> 'template_id')::uuid;
   v2_id := (payload ->> 'id')::uuid;
   if payload -> 'version' is distinct from '1'::jsonb
@@ -171,7 +175,8 @@ begin
     raise exception 'A new v2 template did not reload the exact definition';
   end if;
   payload := public.checklist_template_v2_save_draft(
-    v2_template, v2_id, 'Nueva v2 editada', 'vehicles', edited_definition
+    v2_template, v2_id, 'Nueva v2 editada', 'vehicles', edited_definition,
+    (payload ->> 'draft_revision')::uuid, null
   );
   if (payload ->> 'id')::uuid is distinct from v2_id
     or payload ->> 'version' is distinct from '1'
@@ -182,7 +187,10 @@ begin
   end if;
 
   -- Disabled audit with a null threshold and an empty draft question list is valid.
-  payload := public.checklist_template_v2_save_draft(null, null, 'Vacía v2', 'premises', empty_definition);
+  payload := public.checklist_template_v2_save_draft(
+    null, null, 'Vacía v2', 'premises', empty_definition, null,
+    '90000000-0000-4000-8000-000000000002'
+  );
   empty_template := (payload ->> 'template_id')::uuid;
   empty_v2_id := (payload ->> 'id')::uuid;
   if payload -> 'items' is distinct from '[]'::jsonb
@@ -200,7 +208,9 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
   set local role authenticated;
   if public.checklist_template_v2_read(v2_id) is distinct from (
-    published_v2 || jsonb_build_object('answer_schema', 2, 'answer_model', published_v2_model)
+    published_v2 || jsonb_build_object(
+      'answer_schema', 2, 'answer_model', published_v2_model, 'draft_revision', null::uuid
+    )
   ) then
     raise exception 'Reading a published v2 version did not return its exact payload';
   end if;
@@ -211,7 +221,7 @@ begin
   if exists (select 1 from public.checklist_template_versions v where v.template_id = v2_template and v.version > 1) then
     raise exception 'Rejected legacy clone stored a new version';
   end if;
-  payload := public.checklist_template_v2_save_draft(v2_template, v2_id, 'Clon publicada v2', 'prevention', definition);
+  payload := public.checklist_template_v2_save_draft(v2_template, v2_id, 'Clon publicada v2', 'prevention', definition, null, null);
   clone_from_v2 := (payload ->> 'id')::uuid;
   if clone_from_v2 is null or clone_from_v2 = v2_id
     or (payload ->> 'template_id')::uuid is distinct from v2_template
@@ -226,14 +236,17 @@ begin
       where v.id = v2_id and to_jsonb(v) = published_v2
     )
     or public.checklist_template_v2_read(v2_id) is distinct from (
-      published_v2 || jsonb_build_object('answer_schema', 2, 'answer_model', published_v2_model)
+      published_v2 || jsonb_build_object(
+        'answer_schema', 2, 'answer_model', published_v2_model, 'draft_revision', null::uuid
+      )
     ) then
     raise exception 'Cloning a published v2 altered the published version or its sidecar';
   end if;
 
   -- Snapshot all stored state before invalid, stale and legacy-guard rejections.
   reset role;
-  if (select to_jsonb(v) || jsonb_build_object('answer_schema', 2, 'answer_model', m.definition)
+  if (select to_jsonb(v) || jsonb_build_object(
+      'answer_schema', 2, 'answer_model', m.definition, 'draft_revision', m.draft_revision)
       from public.checklist_template_versions v
       join public.checklist_template_answer_models m
         on m.version_id = v.id and m.schema_version = 2
@@ -265,32 +278,47 @@ begin
     jsonb_set(definition, '{audit,passing_percent}', '100.1'::jsonb)
   ] loop
     begin
-      perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Legacy v2 rev', 'premises', rejected);
+      perform public.checklist_template_v2_save_draft(
+        v1_template, clone_from_v1, 'Legacy v2 rev', 'premises', rejected,
+        (clone_payload ->> 'draft_revision')::uuid, null
+      );
       raise exception 'An invalid definition updated a v2 draft: %', rejected;
     exception when invalid_parameter_value then null; end;
     begin
-      perform public.checklist_template_v2_save_draft(null, null, 'Invalid new', 'premises', rejected);
+      perform public.checklist_template_v2_save_draft(
+        null, null, 'Invalid new', 'premises', rejected, null,
+        '90000000-0000-4000-8000-000000000003'
+      );
       raise exception 'An invalid definition created a v2 template: %', rejected;
     exception when invalid_parameter_value then null; end;
   end loop;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, '   ', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(
+      v1_template, clone_from_v1, '   ', 'premises', definition,
+      (clone_payload ->> 'draft_revision')::uuid, null
+    );
     raise exception 'A blank v2 title was accepted';
   exception when invalid_parameter_value then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Valid', 'other', definition);
+    perform public.checklist_template_v2_save_draft(
+      v1_template, clone_from_v1, 'Valid', 'other', definition,
+      (clone_payload ->> 'draft_revision')::uuid, null
+    );
     raise exception 'An invalid v2 area was accepted';
   exception when invalid_parameter_value then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, v1_id, 'Valid', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(
+      null, v1_id, 'Valid', 'premises', definition, null,
+      '90000000-0000-4000-8000-000000000004'
+    );
     raise exception 'A new v2 template accepted an expected prior version';
   exception when invalid_parameter_value then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, v1_id, 'Stale', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(v1_template, v1_id, 'Stale', 'premises', definition, null, null);
     raise exception 'A stale v2 draft update was accepted';
   exception when sqlstate '40001' then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(missing_version, null, 'Missing', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(missing_version, null, 'Missing', 'premises', definition, null, null);
     raise exception 'A missing v2 template update was accepted';
   exception when no_data_found then null; end;
   begin
@@ -346,11 +374,11 @@ begin
     raise exception 'A worker probed a missing v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Worker', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Worker', 'premises', definition, null, null);
     raise exception 'A worker saved an existing v2 draft';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, null, 'Worker', 'invalid', '{}'::jsonb);
+    perform public.checklist_template_v2_save_draft(null, null, 'Worker', 'invalid', '{}'::jsonb, null, null);
     raise exception 'A worker reached validation before the admin gate';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -367,11 +395,11 @@ begin
     raise exception 'A banned administrator probed a missing v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Banned', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Banned', 'premises', definition, null, null);
     raise exception 'A banned administrator saved an existing v2 draft';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, null, 'Banned', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(null, null, 'Banned', 'premises', definition, null, null);
     raise exception 'A banned administrator created a v2 template';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -388,11 +416,11 @@ begin
     raise exception 'A deleted administrator probed a missing v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Deleted', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Deleted', 'premises', definition, null, null);
     raise exception 'A deleted administrator saved an existing v2 draft';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, null, 'Deleted', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(null, null, 'Deleted', 'premises', definition, null, null);
     raise exception 'A deleted administrator created a v2 template';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -419,7 +447,7 @@ begin
     raise exception 'A demoted administrator read a v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Demoted', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(v1_template, clone_from_v1, 'Demoted', 'premises', definition, null, null);
     raise exception 'A demoted administrator saved a v2 draft';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -434,7 +462,7 @@ begin
     raise exception 'An administrator without a profile probed a v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, null, 'No profile', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(null, null, 'No profile', 'premises', definition, null, null);
     raise exception 'An administrator without a profile created a v2 template';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -442,7 +470,7 @@ begin
 
   -- Anonymous role lacks EXECUTE and cannot reach the RPCs.
   reset role;
-  if has_function_privilege('anon', 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb)', 'EXECUTE')
+  if has_function_privilege('anon', 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb,uuid,uuid)', 'EXECUTE')
     or has_function_privilege('anon', 'public.checklist_template_v2_read(uuid)', 'EXECUTE') then
     raise exception 'The anonymous role can execute v2 template RPCs';
   end if;
@@ -452,7 +480,7 @@ begin
     raise exception 'An anonymous caller read an existing v2 version';
   exception when insufficient_privilege then null; end;
   begin
-    perform public.checklist_template_v2_save_draft(null, null, 'Anonymous', 'premises', definition);
+    perform public.checklist_template_v2_save_draft(null, null, 'Anonymous', 'premises', definition, null, null);
     raise exception 'An anonymous caller created a v2 template';
   exception when insufficient_privilege then null; end;
   reset role;
@@ -476,7 +504,7 @@ begin
   reset role;
 
   -- Exact function roles and hardened boundaries, including unchanged legacy API.
-  if not has_function_privilege('authenticated', 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb)', 'EXECUTE')
+  if not has_function_privilege('authenticated', 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb,uuid,uuid)', 'EXECUTE')
     or not has_function_privilege('authenticated', 'public.checklist_template_v2_read(uuid)', 'EXECUTE')
     or has_function_privilege('authenticated', 'public.checklist_template_v2_admin_guard()', 'EXECUTE')
     or has_function_privilege('anon', 'public.checklist_template_v2_admin_guard()', 'EXECUTE')
@@ -489,7 +517,7 @@ begin
   if exists (
     select 1 from pg_proc p
     where p.oid in (
-      'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb)'::regprocedure,
+      'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb,uuid,uuid)'::regprocedure,
       'public.checklist_template_v2_read(uuid)'::regprocedure,
       'public.checklist_template_v2_admin_guard()'::regprocedure,
       'public.checklist_template_save_draft(uuid,uuid,text,text,jsonb)'::regprocedure,
@@ -503,7 +531,7 @@ begin
   end if;
   if not exists (
     select 1 from pg_proc p
-    where p.oid = 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb)'::regprocedure
+    where p.oid = 'public.checklist_template_v2_save_draft(uuid,uuid,text,text,jsonb,uuid,uuid)'::regprocedure
       and p.prosecdef and p.prorettype = 'jsonb'::regtype
       and coalesce(array_length(p.proconfig, 1), 0) = 1
       and replace(replace(p.proconfig[1], 'search_path=', ''), '"', '') = ''
