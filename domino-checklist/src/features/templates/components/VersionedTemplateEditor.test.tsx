@@ -137,13 +137,12 @@ describe('VersionedTemplateEditor', () => {
       creationSidebar: () => null,
     }
     // @ts-expect-error publishControl is not valid on the creation variant.
-    const creationWithPublishControl: VersionedTemplateEditorProps = {
+    const creationWithPublishControl: VersionedTemplateEditorProps = { publishControl: () => null,
       client,
       initial: { kind: 'new' },
       variant: 'creation',
       creationAction: () => null,
       creationSidebar: () => null,
-      publishControl: () => null,
     }
     // @ts-expect-error creation props require the creation variant.
     const creationWithoutVariant: VersionedTemplateEditorProps = {
