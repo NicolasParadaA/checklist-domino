@@ -147,7 +147,7 @@ describe('AuthApp sign-in and role view', () => {
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
     expect(historyRegion).toContainElement(history)
     expectSectionLink('Historial de inspecciones', '/inspecciones')
-    expect(list).toHaveBeenCalledExactlyOnceWith({})
+    await waitFor(() => expect(list).toHaveBeenCalledExactlyOnceWith({}))
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
     await act(async () => {
