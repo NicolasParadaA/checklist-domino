@@ -574,6 +574,8 @@ begin
       where n.nspname = 'public' and p.proname ~ 'v2')
     is distinct from array[
       'checklist_inspection_v2_evaluate',
+      'checklist_inspection_v2_open',
+      'checklist_inspection_v2_pending',
       'checklist_inspection_v2_submit',
       'checklist_template_v2_admin_guard',
       'checklist_template_v2_read',
