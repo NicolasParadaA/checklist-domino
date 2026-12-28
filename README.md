@@ -29,8 +29,8 @@ Cuentas demo dedicadas al proyecto de demostración (datos ficticios, sin inform
 
 | Rol | Correo | Contraseña |
 | --- | --- | --- |
-| Administrador | `admin.preveo.demo@example.com` | `PreveoDemo!Admin2026` |
-| Trabajador | `worker.preveo.demo@example.com` | `PreveoDemo!Worker2026` |
+| Administrador | `admin@preveo.com` | `adminpreveo` |
+| Trabajador | `trabajador@preveo.com` | `trabajadorpreveo` |
 
 
 ## Stack y documentación
