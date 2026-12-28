@@ -4,6 +4,8 @@ export { InspectionHistoryDetail } from './components/InspectionHistoryDetail'
 export { InspectionHome } from './components/InspectionHome'
 export { InspectionHistoryPanel } from './components/InspectionHistoryPanel'
 export { InspectionOverview } from './components/InspectionOverview'
+export { VersionedInspectionResult } from './components/VersionedInspectionResult'
+export type { VersionedInspectionResultProps } from './components/VersionedInspectionResult'
 export { HistorySummary } from './components/InspectionSummary'
 export {
   createInspectionHistoryClient,
@@ -15,6 +17,17 @@ export {
   type InspectionHistoryFilter,
   type InspectionHistoryResult,
 } from './api/inspectionHistoryClient'
+export {
+  createVersionedInspectionHistoryClient,
+  type VersionedInspectionHistoryAttempt,
+  type VersionedInspectionHistoryAttemptV1,
+  type VersionedInspectionHistoryAttemptV2,
+  type VersionedInspectionHistoryClient,
+  type VersionedInspectionHistoryDetailClient,
+  type VersionedInspectionHistoryDetailResult,
+  type VersionedInspectionHistoryFailureReason,
+  type VersionedInspectionHistoryResult,
+} from './api/versionedInspectionHistoryClient'
 export {
   createInspectionsClient,
   type InspectionAnswer,
