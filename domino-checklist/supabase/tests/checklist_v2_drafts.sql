@@ -573,12 +573,16 @@ begin
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname ~ 'v2')
     is distinct from array[
+      'checklist_assignment_v2_create',
+      'checklist_assignment_v2_published',
       'checklist_inspection_history_v2',
       'checklist_inspection_v2_evaluate',
       'checklist_inspection_v2_open',
       'checklist_inspection_v2_pending',
       'checklist_inspection_v2_submit',
       'checklist_template_v2_admin_guard',
+      'checklist_template_v2_list',
+      'checklist_template_v2_publish',
       'checklist_template_v2_read',
       'checklist_template_v2_save_draft'
     ] then
