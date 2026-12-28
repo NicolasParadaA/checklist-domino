@@ -203,15 +203,27 @@ al guardar el primer envío válido; la interfaz muestra el porcentaje, veredict
 puntajes y etiquetas almacenados sin recalcularlos. Las inspecciones v1 conservan sus
 respuestas posicionales y su porcentaje de cumplimiento separado de las auditorías v2.
 
-La administración v2 se compone solo cuando la aplicación recibe explícitamente las
-opciones `versionedAdministration: true` y `versionedInspections: true` al crear sus
-servicios; no hay variable de entorno ni activación automática. Sin esas opciones, las
-rutas de plantillas, asignaciones, bandeja e historial siguen usando únicamente los
+Las opciones de composición son independientes y están desactivadas por defecto:
+`versionedAdministration: true` activa los paneles v2 de plantillas y asignaciones;
+`versionedInspections: true` activa la bandeja y el historial mixtos v1/v2. Para el
+flujo v2 completo se necesitan ambas al crear los servicios. No hay variable de
+entorno ni activación automática. Sin esas opciones, las rutas siguen usando los
 contratos v1. Con la administración v2 activa, `/checklists` descubre el esquema de
 cada versión y publica solo borradores v2 con su revisión esperada; `/asignaciones`
-ofrece únicamente versiones v2 publicadas y crea asignaciones idempotentes por clave
-para que un reintento manual no duplique una asignación ya confirmada. Las versiones v1
-se muestran como solo lectura en el panel v2 y no se publican ni asignan por esa vía.
+ofrece únicamente versiones v2 publicadas. Las versiones v1 se muestran como solo
+lectura en el panel v2 y no se publican ni asignan por esa vía.
+
+### Reintentar una asignación v2
+
+Si se pierde la respuesta del servidor, mantené abierto el panel y conservá la
+selección: **Actualizar opciones** solo consulta; el reintento manual reutiliza la
+misma clave y devuelve la asignación original si ya existe. No hay reenvío automático.
+Cambiar versión, trabajador o fecha inicia una intención nueva.
+
+**La clave vive en memoria, no sobrevive a recargar la página ni a desmontar el
+panel.** Después de perder ese contexto, volver a crear la misma selección puede
+duplicar una asignación. El panel no ofrece una búsqueda de asignaciones creadas:
+comprobá primero con el trabajador si ya la recibió, antes de crear otra.
 
 Requiere aplicar, con autorización explícita separada, las migraciones
 [007](supabase/migrations/202612090007_checklist_answer_models.sql) a
@@ -252,5 +264,13 @@ Los controles operativos se limitan a lo que admite el backend actual.
   alojada, las políticas RLS aplicadas en remoto ni un envío real.
 - Para probar el flujo de bandeja sin tocar Supabase:
   `npm test -- src/features/assignments/components/AssignmentInbox.test.tsx`.
+- Las comprobaciones SQL locales con PGlite usan una sola conexión: verifican permisos
+  con roles sintéticos, rechazos, rollback y reintentos secuenciales, pero no prueban
+  carreras entre transacciones simultáneas ni el comportamiento alojado de PostgREST/JWT.
+- Las comprobaciones de navegador con clientes simulados no equivalen a un flujo
+  completo contra Supabase. La publicación desde los nuevos paneles y su recorrido
+  completo a 390/1280 px aún tienen validación de navegador pendiente; la comprobación
+  anterior de los paneles administrativos usó contenedores de 390/800 px.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar. No permite
   corregir inspecciones ya enviadas, registrar cuentas, enviar invitaciones o notificaciones.
+  La validación local no autoriza aplicar migraciones, publicar la rama ni desplegarla.
