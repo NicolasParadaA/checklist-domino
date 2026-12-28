@@ -49,4 +49,20 @@ describe('connected PREVEO navigation', () => {
     expect(navigation().getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
     expect(navigation().getByRole('link', { name: 'Asignaciones' })).not.toHaveAttribute('aria-current')
   })
+
+  it('keeps Checklists active on the dedicated creation route while other entries keep exact matching', () => {
+    renderNavigation('admin', '/checklists/nueva')
+    expect(navigation().getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
+    expect(navigation().getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
+    expect(navigation().getByRole('link', { name: 'Asignaciones' })).not.toHaveAttribute('aria-current')
+    expect(navigation().getByRole('link', { name: 'Historial de inspecciones' }))
+      .not.toHaveAttribute('aria-current')
+  })
+
+  it('does not keep sibling sections active on deeper nested routes', () => {
+    renderNavigation('admin', '/asignaciones/detalle')
+    expect(navigation().getByRole('link', { name: 'Asignaciones' })).not.toHaveAttribute('aria-current')
+    expect(navigation().getByRole('link', { name: 'Checklists' })).not.toHaveAttribute('aria-current')
+    expect(navigation().getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
+  })
 })

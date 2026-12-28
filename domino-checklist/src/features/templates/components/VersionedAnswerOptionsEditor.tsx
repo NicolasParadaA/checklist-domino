@@ -20,6 +20,7 @@ type VersionedAnswerOptionsEditorProps = {
   legend: string
   options: readonly VersionedEditorOption[]
   disabled: boolean
+  embedded?: boolean
   onChangeLabel: (optionId: string, value: string) => void
   onChangeOutcome: (optionId: string, outcome: AnswerOutcome) => void
   onChangeFullCredit: (optionId: string, full: boolean) => void
@@ -31,6 +32,7 @@ export function VersionedAnswerOptionsEditor({
   legend,
   options,
   disabled,
+  embedded = false,
   onChangeLabel,
   onChangeOutcome,
   onChangeFullCredit,
@@ -38,8 +40,12 @@ export function VersionedAnswerOptionsEditor({
   onRemove,
 }: VersionedAnswerOptionsEditorProps) {
   return (
-    <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 bg-white p-3 sm:p-4">
-      <legend className="max-w-full px-1 text-base font-semibold text-slate-900 wrap-anywhere">{legend}</legend>
+    <fieldset className={embedded
+      ? 'flex min-w-0 flex-col gap-3'
+      : 'flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 bg-white p-3 sm:p-4'}>
+      <legend className={embedded
+        ? 'sr-only'
+        : 'max-w-full px-1 text-base font-semibold text-slate-900 wrap-anywhere'}>{legend}</legend>
       {options.map((option, index) => {
         const number = index + 1
         return (

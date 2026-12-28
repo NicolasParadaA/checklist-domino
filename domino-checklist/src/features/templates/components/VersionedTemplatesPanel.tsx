@@ -1,26 +1,17 @@
 import { Button } from 'primereact/button'
+import { useNavigate } from 'react-router'
 import { AREA_LABELS } from '../../../shared/kernel/workAreas'
-import type {
-  VersionedTemplatesClient,
-  VersionedTemplatesFailureReason,
-} from '../api/versionedTemplatesClient'
+import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
 import {
   useVersionedTemplatesPanel,
   type VersionedTemplatesPanelOpenFailure,
-  type VersionedTemplatesPublishNotice,
 } from '../hooks/useVersionedTemplatesPanel'
+import { CHECKLIST_CREATION_PATH } from '../model/templateNavigation'
 import { VersionedTemplateEditor } from './VersionedTemplateEditor'
+import { listErrorText, publishNoticeText } from './versionedTemplateMessages'
 
 export type VersionedTemplatesPanelProps = {
   readonly client: VersionedTemplatesClient
-}
-
-function listErrorText(reason: VersionedTemplatesFailureReason | null): string {
-  if (reason === 'unauthorized') return 'No tienes permiso para administrar plantillas versionadas.'
-  if (reason === 'unsupported') {
-    return 'La administración de plantillas versionadas no está disponible en este proyecto.'
-  }
-  return 'No pudimos cargar las versiones de checklist. Actualiza la lista para reintentar.'
 }
 
 function openFailureText(failure: VersionedTemplatesPanelOpenFailure): string {
@@ -34,44 +25,9 @@ function openFailureText(failure: VersionedTemplatesPanelOpenFailure): string {
   return 'No pudimos leer el borrador seleccionado. Actualiza la lista antes de intentarlo de nuevo.'
 }
 
-function publishNoticeText(notice: VersionedTemplatesPublishNotice): string {
-  if (notice.kind === 'published') return `Versión v${notice.version} publicada.`
-  if (notice.kind === 'failure') {
-    if (notice.reason === 'unauthorized') return 'No tienes permiso para publicar plantillas versionadas.'
-    if (notice.reason === 'unsupported') {
-      return 'La publicación versionada no está disponible para esta versión.'
-    }
-    return 'El servidor rechazó los datos de la versión. Revisa la configuración antes de intentar publicar.'
-  }
-  if (notice.kind === 'stale') {
-    if (notice.resolution === 'retryable') {
-      return 'No se publicó la versión: cambió el borrador o ya no estaba vigente. La lista ya está actualizada; puedes reintentar manualmente.'
-    }
-    if (notice.resolution === 'changed') {
-      return 'No se publicó la versión y el borrador cambió. Actualizamos la lista; abre el borrador actualizado antes de reintentar.'
-    }
-    if (notice.resolution === 'already-published') {
-      return 'La versión ya figura como publicada. Actualizamos la lista.'
-    }
-    if (notice.resolution === 'missing') {
-      return 'La versión ya no está en la lista actualizada. Revisa el estado actual.'
-    }
-    return 'No pudimos confirmar el estado actualizado. Actualiza la lista antes de reintentar.'
-  }
-  if (notice.resolution === 'retryable') {
-    return 'No pudimos confirmar la publicación; la versión sigue como borrador. Actualizamos la lista; puedes reintentar manualmente.'
-  }
-  if (notice.resolution === 'changed') {
-    return 'No pudimos confirmar la publicación y el borrador cambió. Actualizamos la lista; abre el borrador actualizado antes de reintentar.'
-  }
-  if (notice.resolution === 'missing') {
-    return 'No pudimos confirmar la publicación y la versión no aparece en la lista actualizada. Revisa el estado actual.'
-  }
-  return 'No pudimos confirmar la publicación ni actualizar la lista. Actualiza la lista antes de reintentar.'
-}
-
 export function VersionedTemplatesPanel({ client }: VersionedTemplatesPanelProps) {
   const panel = useVersionedTemplatesPanel(client)
+  const navigate = useNavigate()
   const publishing = panel.publishStatus !== 'idle'
   const busy = panel.refreshing || publishing || panel.openingId !== null
   const editorLocked = publishing || panel.refreshing || panel.requiresRefresh
@@ -108,9 +64,9 @@ export function VersionedTemplatesPanel({ client }: VersionedTemplatesPanelProps
           />
           <Button
             type="button"
-            label="Nuevo borrador v2"
+            label="+ Nueva plantilla"
             disabled={newDisabled}
-            onClick={panel.openNew}
+            onClick={() => navigate(CHECKLIST_CREATION_PATH)}
             className="min-h-11 w-full sm:w-auto"
           />
         </div>

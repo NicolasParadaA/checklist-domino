@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   SaveVersionedTemplateDraftInput,
@@ -141,8 +142,19 @@ function setupUser() {
   return userEvent.setup({ delay: null })
 }
 
+function renderPanel(client: VersionedTemplatesClient) {
+  return render(
+    <MemoryRouter initialEntries={['/checklists']}>
+      <Routes>
+        <Route path="/checklists" element={<VersionedTemplatesPanel client={client} />} />
+        <Route path="/checklists/nueva" element={<p>Pantalla de creación</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 async function openDraft(client: VersionedTemplatesClient) {
-  render(<VersionedTemplatesPanel client={client} />)
+  renderPanel(client)
   const edit = await screen.findByRole('button', { name: 'Editar borrador' })
   await setupUser().click(edit)
   await screen.findByRole('form', { name: 'Borrador de checklist versionada' })
@@ -168,7 +180,7 @@ describe('VersionedTemplatesPanel discovery', () => {
     const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
     const publish = vi.fn<VersionedTemplatesClient['publish']>()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, read, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, read, saveDraft, publish }))
 
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(4)
@@ -208,7 +220,7 @@ describe('VersionedTemplatesPanel discovery', () => {
     const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
     const publish = vi.fn<VersionedTemplatesClient['publish']>()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, read, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, read, saveDraft, publish }))
 
     const items = await screen.findAllByRole('listitem')
     expect(items).toHaveLength(2)
@@ -235,7 +247,7 @@ describe('VersionedTemplatesPanel discovery', () => {
     })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
     const publish = vi.fn<VersionedTemplatesClient['publish']>()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, read, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, read, saveDraft, publish }))
 
     await setupUser().click(await screen.findByRole('button', { name: 'Editar borrador' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -255,12 +267,12 @@ describe('VersionedTemplatesPanel discovery', () => {
     const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: false, reason })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
     const publish = vi.fn<VersionedTemplatesClient['publish']>()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, saveDraft, publish }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(copy)
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
     expect(screen.queryByText('No hay versiones de checklist registradas.')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Nuevo borrador v2' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '+ Nueva plantilla' })).toBeDisabled()
     expect(list).toHaveBeenCalledTimes(1)
     expect(saveDraft).not.toHaveBeenCalled()
     expect(publish).not.toHaveBeenCalled()
@@ -268,66 +280,23 @@ describe('VersionedTemplatesPanel discovery', () => {
 })
 
 describe('VersionedTemplatesPanel editor and publish flow', () => {
-  it('creates and saves a draft separately from publishing and uses the latest saved revision', async () => {
+  it('shows a visible + Nueva plantilla button that opens the dedicated creation route without an inline editor', async () => {
     const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
-      .mockImplementationOnce(async (input) => ({
-        ok: true as const,
-        data: savedFrom(input, { id: ID.version, version: 1, draftRevision: ID.nextRevision }),
-      }))
-      .mockImplementationOnce(async (input) => ({
-        ok: true as const,
-        data: savedFrom(input, { id: ID.version, version: 1, draftRevision: ID.latestRevision }),
-      }))
-    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
-      ok: true,
-      data: publishedVersion({ id: ID.version, version: 1, title: 'Montacargas corregido' }),
-    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
     const user = setupUser()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, saveDraft, publish }))
 
     expect(await screen.findByText('No hay versiones de checklist registradas.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Nuevo borrador v2' }))
-    expect(screen.getByRole('form', { name: 'Borrador de checklist versionada' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeDisabled()
-    expect(screen.getByText('Guarda el borrador antes de publicar.')).toBeInTheDocument()
-    expect(screen.getByText(/Guardar y publicar son acciones separadas/)).toBeInTheDocument()
-
-    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas diario' } })
-    fireEvent.change(screen.getByLabelText('Texto de la pregunta 1'), { target: { value: 'Extintor vigente' } })
-    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeDisabled()
-    expect(screen.getByText('Guarda el borrador antes de publicar.')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
-    expect(saveDraft).toHaveBeenCalledTimes(1)
-    expect(publish).not.toHaveBeenCalled()
-    expect(await screen.findByText('Montacargas diario')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
-    expect(publish).not.toHaveBeenCalled()
-
-    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas corregido' } })
-    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeDisabled()
-    expect(screen.getByText('Guarda los cambios del borrador antes de publicar.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }))
-    expect(publish).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
-    expect(saveDraft.mock.calls[1][0]).toMatchObject({
-      templateId: ID.template,
-      expectedVersionId: ID.version,
-      expectedDraftRevision: ID.nextRevision,
-    })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled())
-    await user.click(screen.getByRole('button', { name: 'Publicar versión' }))
-    expect(await screen.findByText('Versión v1 publicada.')).toBeInTheDocument()
-    expect(publish).toHaveBeenCalledTimes(1)
-    expect(publish).toHaveBeenCalledWith(ID.template, ID.version, ID.latestRevision)
-    expect(saveDraft).toHaveBeenCalledTimes(2)
+    const create = screen.getByRole('button', { name: '+ Nueva plantilla' })
+    expect(create).toBeEnabled()
+    expect(create).toHaveTextContent('+ Nueva plantilla')
     expect(screen.queryByRole('form', { name: 'Borrador de checklist versionada' })).not.toBeInTheDocument()
-    const item = screen.getByRole('listitem')
-    expect(item).toHaveTextContent('Montacargas corregido')
-    expect(item).toHaveTextContent('Publicada')
+
+    await user.click(create)
+    expect(await screen.findByText('Pantalla de creación')).toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
   })
 
   it('edits an existing v2 draft, publishes it once with its exact revision and updates the mixed list', async () => {
@@ -345,7 +314,7 @@ describe('VersionedTemplatesPanel editor and publish flow', () => {
       data: publishedVersion(),
     })
     const user = setupUser()
-    render(<VersionedTemplatesPanel client={fakeClient({ list, read, saveDraft, publish })} />)
+    renderPanel(fakeClient({ list, read, saveDraft, publish }))
 
     await screen.findByRole('listitem')
     await user.click(screen.getByRole('button', { name: 'Editar borrador' }))

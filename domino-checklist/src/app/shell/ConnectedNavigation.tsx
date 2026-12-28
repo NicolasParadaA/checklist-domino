@@ -32,7 +32,7 @@ export function ConnectedNavigation({
         {entries.map(({ id, label, icon }) => (
           <li key={id}>
             <NavLink
-              end
+              end={id !== 'checklists'}
               to={SECTION_PATHS[id]}
               onClick={onNavigate}
               className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold no-underline hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${isActive ? 'bg-blue-600 text-white' : 'text-white'}`}

@@ -10,7 +10,12 @@ import {
   InspectionHistoryDetail, InspectionHistoryPanel, InspectionHome,
   VersionedInspectionHistoryDetail, VersionedInspectionHistoryPanel,
 } from '../features/inspections'
-import { TemplatesPanel, VersionedTemplatesPanel } from '../features/templates'
+import {
+  CHECKLIST_CREATION_PATH,
+  TemplatesPanel,
+  VersionedTemplateCreation,
+  VersionedTemplatesPanel,
+} from '../features/templates'
 import type { AppServices } from './services/appServices'
 import { SECTION_PATHS } from './shell/connectedSections'
 
@@ -52,21 +57,39 @@ export function AppRoutes({ state, services }: {
             <InspectionHome key={`inspection-home:${state.userId}`} client={services.inspectionHistory} />
           ) : <></>} />
           {versionedAdministration ? (
-            <Route path={SECTION_PATHS.checklists} element={
-              <section aria-label="Biblioteca de checklists">
-                <VersionedTemplatesPanel
-                  key={`versioned-templates:${state.userId}`}
-                  client={versionedAdministration.templates}
-                />
-              </section>
-            } />
-          ) : services.templates ? (
-            <Route path={SECTION_PATHS.checklists} element={
-              <section aria-label="Biblioteca de checklists">
-                <TemplatesPanel key={`templates:${state.userId}`} client={services.templates} />
-              </section>
-            } />
-          ) : null}
+            <>
+              <Route path={SECTION_PATHS.checklists} element={
+                <section aria-label="Biblioteca de checklists">
+                  <VersionedTemplatesPanel
+                    key={`versioned-templates:${state.userId}`}
+                    client={versionedAdministration.templates}
+                  />
+                </section>
+              } />
+              <Route path={CHECKLIST_CREATION_PATH} element={
+                <section aria-label="Creación de checklist">
+                  <VersionedTemplateCreation
+                    key={`versioned-template-creation:${state.userId}`}
+                    client={versionedAdministration.templates}
+                  />
+                </section>
+              } />
+            </>
+          ) : (
+            <>
+              {services.templates ? (
+                <Route path={SECTION_PATHS.checklists} element={
+                  <section aria-label="Biblioteca de checklists">
+                    <TemplatesPanel key={`templates:${state.userId}`} client={services.templates} />
+                  </section>
+                } />
+              ) : null}
+              <Route
+                path={CHECKLIST_CREATION_PATH}
+                element={<Navigate to={SECTION_PATHS.checklists} replace />}
+              />
+            </>
+          )}
           {versionedAdministration ? (
             <Route path={SECTION_PATHS.asignaciones} element={
               <section aria-label="Asignaciones de checklists">

@@ -704,6 +704,106 @@ describe('AppRoutes adapter composition', () => {
     expect(fakes.templatesPublish).not.toHaveBeenCalled()
   })
 
+  it('opens the dedicated versioned creation route from + Nueva plantilla on admin checklists', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    renderRoutes(fakes.services, adminState, '/checklists')
+    const user = userEvent.setup({ delay: null })
+
+    await screen.findByText('No hay versiones de checklist registradas.')
+    const create = screen.getByRole('button', { name: '+ Nueva plantilla' })
+    expect(create).toHaveTextContent('+ Nueva plantilla')
+    expect(create).toBeEnabled()
+    await user.click(create)
+
+    expect(await screen.findByRole('heading', { name: 'Crear checklist' })).toBeInTheDocument()
+    expect(await screen.findByRole('form', { name: 'Crear checklist' })).toBeInTheDocument()
+    expect(screen.getByText('Nueva plantilla')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a checklists' })).toHaveAttribute('href', '/checklists')
+    await waitFor(() => expect(fakes.versionedTemplatesList).toHaveBeenCalledTimes(2))
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+  })
+
+  it('serves the dedicated versioned checklist creation route to administrators with the versioned client', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    fakes.versionedTemplatesSaveDraft.mockImplementation(async (input) => ({
+      ok: true,
+      data: {
+        id: versionedTemplateVersionId,
+        templateId: versionedTemplateId,
+        version: 1,
+        title: input.title,
+        area: input.area,
+        items: input.definition.questions.map((question) => question.prompt),
+        publishedAt: null,
+        draftRevision: versionedTemplateRevisionId,
+        definition: input.definition,
+      },
+    }))
+    renderRoutes(fakes.services, adminState, '/checklists/nueva')
+    const user = userEvent.setup({ delay: null })
+
+    const form = await screen.findByRole('form', { name: 'Crear checklist' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Crear checklist' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a checklists' })).toHaveAttribute('href', '/checklists')
+    expect(await screen.findByRole('region', { name: 'Datos generales' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Respuestas predeterminadas' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Preguntas' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Auditoría' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Resumen del checklist' })).toBeInTheDocument()
+    expect(await screen.findByRole('region', { name: 'Publicación' })).toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Montacargas nueva' } })
+    fireEvent.change(
+      within(within(form).getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'),
+      { target: { value: 'Extintor vigente' } },
+    )
+    await user.click(within(form).getByRole('button', { name: 'Guardar borrador' }))
+
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+    expect(fakes.versionedTemplatesSaveDraft).toHaveBeenCalledTimes(1)
+    expect(fakes.versionedTemplatesSaveDraft.mock.calls[0][0]).toMatchObject({
+      templateId: null,
+      creationKey: expect.stringMatching(UUID_PATTERN),
+      title: 'Montacargas nueva',
+      area: 'vehicles',
+    })
+    expect(fakes.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+  })
+
+  it('redirects /checklists/nueva to the existing checklists route when versioned administration is unavailable', async () => {
+    const fakes = createServices()
+    renderRoutes(fakes.services, adminState, '/checklists/nueva')
+
+    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    await waitFor(() => expect(fakes.templatesList).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('heading', { name: 'Crear checklist' })).not.toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+  })
+
+  it('redirects workers away from the dedicated versioned checklist creation route without admin calls', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    renderRoutes(fakes.services, workerState, '/checklists/nueva')
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    await waitFor(() => expect(fakes.inspectionsListPending).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('heading', { name: 'Crear checklist' })).not.toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesPublish).not.toHaveBeenCalled()
+  })
+
   it('wires opt-in administrator assignments exclusively to versioned assignment clients', async () => {
     const fakes = createServices({ versionedAdministration: true })
     fakes.versionedAssignmentsListPublished.mockResolvedValue({
