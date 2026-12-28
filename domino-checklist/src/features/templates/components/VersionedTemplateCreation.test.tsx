@@ -181,6 +181,64 @@ describe('VersionedTemplateCreation', () => {
     expect(within(summary).getByText('4 predeterminadas')).toBeInTheDocument()
   })
 
+  it('recovers from an initial list failure through refresh, opens one creation editor, and then saves and publishes', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockResolvedValue({ ok: true, data: [] })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input),
+    }))
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: true,
+      data: publishedVersion({ id: ID.version, version: 1 }),
+    })
+    const user = setupUser()
+    renderCreation(fakeClient({ list, saveDraft, publish }))
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 5000 })
+    expect(alert).toHaveTextContent(
+      'No pudimos cargar las versiones de checklist. Actualiza la lista para reintentar.',
+    )
+    expect(screen.queryByRole('form', { name: 'Crear checklist' })).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(1)
+    const refresh = screen.getByRole('button', { name: 'Actualizar lista' })
+    expect(refresh).toBeEnabled()
+
+    await user.click(refresh)
+    const form = await screen.findByRole('form', { name: 'Crear checklist' }, { timeout: 5000 })
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByRole('form', { name: 'Crear checklist' })).toHaveLength(1)
+    expect(within(form).getAllByLabelText('Título')).toHaveLength(1)
+    expect(screen.getAllByText('Borrador nuevo')).toHaveLength(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Actualizar lista' })).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(screen.getAllByRole('form', { name: 'Crear checklist' })).toHaveLength(1)
+    expect(list).toHaveBeenCalledTimes(2)
+
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Montacargas diario' } })
+    fireEvent.change(
+      within(within(form).getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'),
+      { target: { value: 'Extintor vigente' } },
+    )
+    await user.click(within(form).getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v1.', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const savedInput = saveDraft.mock.calls[0][0]
+    if (savedInput.templateId !== null) throw new Error('Expected a create input.')
+    expect(savedInput.creationKey).toMatch(UUID_PATTERN)
+    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText('Versión v1 publicada.', {}, { timeout: 5000 })).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.nextRevision)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('form', { name: 'Crear checklist' })).not.toBeInTheDocument()
+  }, 5000)
+
   it('creates and saves a draft separately from publishing with its creation key and latest revision', async () => {
     const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()

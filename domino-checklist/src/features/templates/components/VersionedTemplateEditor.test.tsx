@@ -8,7 +8,7 @@ import type {
   VersionedTemplatesResult,
 } from '../api/versionedTemplatesClient'
 import type { VersionedAnswerDefinition } from '../model/versionedAnswerModel'
-import { VersionedTemplateEditor } from './VersionedTemplateEditor'
+import { VersionedTemplateEditor, type VersionedTemplateEditorProps } from './VersionedTemplateEditor'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -122,6 +122,44 @@ function setupUser() {
 }
 
 describe('VersionedTemplateEditor', () => {
+  it('rejects variant-incompatible render props at compile time', () => {
+    const client = fakeClient()
+    // @ts-expect-error creationAction is only valid with variant="creation".
+    const defaultWithCreationAction: VersionedTemplateEditorProps = {
+      client,
+      initial: { kind: 'new' },
+      creationAction: () => null,
+    }
+    // @ts-expect-error creationSidebar is only valid with variant="creation".
+    const defaultWithCreationSidebar: VersionedTemplateEditorProps = {
+      client,
+      initial: { kind: 'new' },
+      creationSidebar: () => null,
+    }
+    // @ts-expect-error publishControl is not valid on the creation variant.
+    const creationWithPublishControl: VersionedTemplateEditorProps = {
+      client,
+      initial: { kind: 'new' },
+      variant: 'creation',
+      creationAction: () => null,
+      creationSidebar: () => null,
+      publishControl: () => null,
+    }
+    // @ts-expect-error creation props require the creation variant.
+    const creationWithoutVariant: VersionedTemplateEditorProps = {
+      client,
+      initial: { kind: 'new' },
+      creationAction: () => null,
+      creationSidebar: () => null,
+    }
+    expect([
+      defaultWithCreationAction,
+      defaultWithCreationSidebar,
+      creationWithPublishControl,
+      creationWithoutVariant,
+    ]).toHaveLength(4)
+  })
+
   it('creates a new draft with exact default options, audit settings and creation key', async () => {
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input),

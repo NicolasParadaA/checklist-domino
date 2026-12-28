@@ -29,10 +29,10 @@ export function ConnectedNavigation({
         <span aria-hidden="true" className="pi pi-shield text-3xl" /> PREVEO
       </div>
       <ul className="m-0 list-none space-y-1 p-0">
-        {entries.map(({ id, label, icon }) => (
+        {entries.map(({ id, label, icon, matchNested }) => (
           <li key={id}>
             <NavLink
-              end={id !== 'checklists'}
+              end={!matchNested}
               to={SECTION_PATHS[id]}
               onClick={onNavigate}
               className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold no-underline hover:bg-blue-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${isActive ? 'bg-blue-600 text-white' : 'text-white'}`}

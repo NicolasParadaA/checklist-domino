@@ -22,18 +22,32 @@ export type VersionedTemplateEditorRenderState = {
   readonly blocked: 'create' | 'update' | null
 }
 
-export type VersionedTemplateEditorProps = {
+type VersionedTemplateEditorBaseProps = {
   readonly client: VersionedTemplatesClient
   readonly initial: VersionedTemplateEditorInitial
   readonly sourceKey?: string
   readonly locked?: boolean
-  readonly variant?: 'default' | 'creation'
   readonly onVersionUpdated?: (version: VersionedTemplateVersion) => void
   readonly onReloadToList?: () => void
-  readonly publishControl?: (state: VersionedTemplateEditorRenderState) => ReactNode
-  readonly creationAction?: (state: VersionedTemplateEditorRenderState) => ReactNode
-  readonly creationSidebar?: (state: VersionedTemplateEditorRenderState) => ReactNode
 }
+
+type VersionedTemplateEditorDefaultVariantProps = VersionedTemplateEditorBaseProps & {
+  readonly variant?: 'default'
+  readonly publishControl?: (state: VersionedTemplateEditorRenderState) => ReactNode
+  readonly creationAction?: never
+  readonly creationSidebar?: never
+}
+
+type VersionedTemplateEditorCreationVariantProps = VersionedTemplateEditorBaseProps & {
+  readonly variant: 'creation'
+  readonly creationAction: (state: VersionedTemplateEditorRenderState) => ReactNode
+  readonly creationSidebar: (state: VersionedTemplateEditorRenderState) => ReactNode
+  readonly publishControl?: never
+}
+
+export type VersionedTemplateEditorProps =
+  | VersionedTemplateEditorDefaultVariantProps
+  | VersionedTemplateEditorCreationVariantProps
 
 type RecoveryAction = {
   readonly id: 'retry' | 'read' | 'reload'
@@ -88,22 +102,22 @@ function CreationSectionHeading({ number, id, title }: {
   )
 }
 
-export function VersionedTemplateEditor({
-  client,
-  initial,
-  sourceKey,
-  locked,
-  variant = 'default',
-  onVersionUpdated,
-  onReloadToList,
-  publishControl,
-  creationAction,
-  creationSidebar,
-}: VersionedTemplateEditorProps) {
+export function VersionedTemplateEditor(props: VersionedTemplateEditorProps) {
+  const {
+    client,
+    initial,
+    sourceKey,
+    locked,
+    onVersionUpdated,
+    onReloadToList,
+  } = props
   const editor = useVersionedTemplateEditor({ client, initial, sourceKey, locked, onVersionUpdated })
   const headingId = useId()
   const { form, editable, canSave, writing, reading, blocked, notice } = editor
-  const creation = variant === 'creation'
+  const creation = props.variant === 'creation'
+  const publishControl = props.variant === 'creation' ? null : props.publishControl
+  const creationAction = props.variant === 'creation' ? props.creationAction : null
+  const creationSidebar = props.variant === 'creation' ? props.creationSidebar : null
 
   if (form === null) {
     return (

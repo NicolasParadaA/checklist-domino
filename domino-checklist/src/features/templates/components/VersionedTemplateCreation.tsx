@@ -4,11 +4,24 @@ import { Link, useNavigate } from 'react-router'
 import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
 import { useVersionedTemplatesPanel } from '../hooks/useVersionedTemplatesPanel'
 import { CHECKLISTS_PATH } from '../model/templateNavigation'
-import { VersionedTemplateEditor } from './VersionedTemplateEditor'
+import { VersionedTemplateEditor, type VersionedTemplateEditorRenderState } from './VersionedTemplateEditor'
 import { listErrorText, publishNoticeText } from './versionedTemplateMessages'
 
 export type VersionedTemplateCreationProps = {
   readonly client: VersionedTemplatesClient
+}
+
+function creationPublicationHint(
+  state: VersionedTemplateEditorRenderState,
+  requiresRefresh: boolean,
+): string {
+  const version = state.version
+  if (version === null) return 'Guarda el borrador antes de publicar.'
+  if (state.dirty) return 'Guarda los cambios del borrador antes de publicar.'
+  if (requiresRefresh) return 'Actualiza la lista antes de reintentar la publicación.'
+  if (state.blocked !== null) return 'Resuelve el estado del borrador antes de publicar.'
+  if (!state.publishReady) return 'Guarda los cambios del borrador antes de publicar.'
+  return `Se publicará la versión guardada v${version.version}.`
 }
 
 export function VersionedTemplateCreation({ client }: VersionedTemplateCreationProps) {
@@ -136,17 +149,7 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
               : publishStatus === 'reconciling'
                 ? 'Confirmando publicación en la lista…'
                 : refreshing ? 'Actualizando lista…' : ''
-            const hint = state.version === null
-              ? 'Guarda el borrador antes de publicar.'
-              : state.dirty
-                ? 'Guarda los cambios del borrador antes de publicar.'
-                : requiresRefresh
-                  ? 'Actualiza la lista antes de reintentar la publicación.'
-                  : state.blocked !== null
-                    ? 'Resuelve el estado del borrador antes de publicar.'
-                    : !state.publishReady
-                      ? 'Guarda los cambios del borrador antes de publicar.'
-                      : `Se publicará la versión guardada v${state.version.version}.`
+            const hint = creationPublicationHint(state, requiresRefresh)
             return (
               <section
                 className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6"
