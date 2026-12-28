@@ -129,7 +129,8 @@ describe('VersionedTemplateEditor', () => {
 
     const title = screen.getByLabelText('Título')
     const area = screen.getByLabelText('Área')
-    await user.type(title, 'Montacargas diario')
+    // This workflow checks persisted values, not per-key timing in text fields.
+    fireEvent.change(title, { target: { value: 'Montacargas diario' } })
     await user.selectOptions(area, 'premises')
 
     const defaults = optionSet('Respuestas predeterminadas')
@@ -153,7 +154,9 @@ describe('VersionedTemplateEditor', () => {
     expect(within(defaultFour).getByLabelText('Otorga puntaje completo a la respuesta 4')).not.toBeChecked()
 
     const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
-    await user.type(within(questionOne).getByLabelText('Texto de la pregunta 1'), 'Extintor vigente')
+    fireEvent.change(within(questionOne).getByLabelText('Texto de la pregunta 1'), {
+      target: { value: 'Extintor vigente' },
+    })
     expect(within(questionOne).getByLabelText('Puntaje de la pregunta 1')).toBeDisabled()
     const auditToggle = screen.getByLabelText('Activar auditoría')
     expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeDisabled()
@@ -167,7 +170,9 @@ describe('VersionedTemplateEditor', () => {
 
     await user.click(screen.getByRole('button', { name: 'Agregar pregunta' }))
     const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
-    await user.type(within(questionTwo).getByLabelText('Texto de la pregunta 2'), 'Señalización')
+    fireEvent.change(within(questionTwo).getByLabelText('Texto de la pregunta 2'), {
+      target: { value: 'Señalización' },
+    })
     const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
     await user.clear(weightTwo)
     await user.type(weightTwo, '5')
@@ -175,8 +180,7 @@ describe('VersionedTemplateEditor', () => {
     const customTwo = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
     const customOne = optionField('Respuesta 1', customTwo, 1)
     const overrideLabel = within(customOne).getByLabelText('Etiqueta de la respuesta 1')
-    await user.clear(overrideLabel)
-    await user.type(overrideLabel, 'Señalización visible')
+    fireEvent.change(overrideLabel, { target: { value: 'Señalización visible' } })
     expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Óptimo')
 
     await user.click(screen.getByRole('button', { name: 'Subir pregunta 2' }))
@@ -215,8 +219,7 @@ describe('VersionedTemplateEditor', () => {
     expect('options' in definition.questions[1]).toBe(false)
     expect(definition.audit).toEqual({ enabled: true, passing_percent: 80 })
 
-    await user.clear(screen.getByLabelText('Título'))
-    await user.type(screen.getByLabelText('Título'), 'Montacargas revisado')
+    fireEvent.change(title, { target: { value: 'Montacargas revisado' } })
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
     expect(saveDraft.mock.calls[1][0]).toEqual({
