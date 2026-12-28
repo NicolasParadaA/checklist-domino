@@ -172,6 +172,32 @@ async function answerAll(user: ReturnType<typeof userEvent.setup>) {
   await choose(user, 'Señalización', 'Aplica')
 }
 
+it('preserves local fields for the same client but clears drafts and errors on client replacement', () => {
+  const first = syntheticClient()
+  const second = syntheticClient()
+  const { rerender } = render(detail(first.client))
+  const selected = () => within(answerGroup('Extintor')).getByRole('radio', { name: 'Conforme' })
+
+  fireEvent.click(selected())
+  fireEvent.change(observationOf('Extintor'), { target: { value: 'Borrador local' } })
+  fireEvent.click(sendButton())
+  expect(screen.getByText('Elige una opción.')).toBeInTheDocument()
+
+  rerender(detail(first.client))
+  expect(selected()).toBeChecked()
+  expect(observationOf('Extintor')).toHaveValue('Borrador local')
+  expect(screen.getByText('Elige una opción.')).toBeInTheDocument()
+
+  rerender(detail(second.client))
+  expect(selected()).not.toBeChecked()
+  expect(observationOf('Extintor')).toHaveValue('')
+  expect(screen.queryByText('Elige una opción.')).not.toBeInTheDocument()
+  for (const { open, submit } of [first, second]) {
+    expect(open).not.toHaveBeenCalled()
+    expect(submit).not.toHaveBeenCalled()
+  }
+})
+
 function auditValue(label: string) {
   const audit = screen.getByRole('region', { name: 'Auditoría' })
   return within(audit).getByText(label, { selector: 'dt' }).nextElementSibling

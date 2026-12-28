@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { AREA_LABELS } from '../../../shared/kernel/workAreas'
 import type { VersionedOpenedInspectionV2 } from '../api/versionedInspectionsClient'
 import {
@@ -63,9 +63,9 @@ function formatSubmittedAt(submittedAt: string): string {
   return `${day} ${pad(sent.getHours())}:${pad(sent.getMinutes())}`
 }
 
-/** Keys the form's local draft/error state by the same scope and pinned identity as the controller. */
-function formIdentity(scopeKey: string, assignment: VersionedOpenedInspectionV2): string {
+function formIdentity(scopeKey: string, assignment: VersionedOpenedInspectionV2, clientRevision: number): string {
   return JSON.stringify([
+    clientRevision,
     scopeKey,
     assignment.answerSchema,
     assignment.id,
@@ -97,6 +97,11 @@ export function VersionedWorkerInspectionDetail({
 }: VersionedWorkerInspectionDetailProps) {
   const headingId = useId()
   const feedbackId = `${headingId}-feedback`
+  const [formClient, setFormClient] = useState({ client, revision: 0 })
+  // A replacement client invalidates form-local drafts as well as the submission controller.
+  if (formClient.client !== client) {
+    setFormClient({ client, revision: formClient.revision + 1 })
+  }
   const { phase, locked, editable, canRetryRead, send, retryRead } =
     useVersionedInspectionSubmission({ scopeKey, assignment, client })
 
@@ -128,7 +133,7 @@ export function VersionedWorkerInspectionDetail({
       )}
       {showForm ? (
         <VersionedInspectionForm
-          key={formIdentity(scopeKey, assignment)}
+          key={formIdentity(scopeKey, assignment, formClient.revision)}
           questions={assignment.questions}
           onSubmit={(answers) => void send(answers)}
           disabled={locked}
