@@ -85,6 +85,23 @@ revisión de arquitectura.
 - Al cambiar de usuario se descarta cualquier rol ya resuelto y se ignora una
   respuesta tardía del usuario anterior.
 
+## Aislamiento de datos real/demo
+
+La [migración 016](supabase/migrations/202612090016_demo_data_isolation.sql) agrega
+`data_scope` (`real` o `demo`) a `app_profiles`, `checklist_templates` y
+`checklist_assignments`. Ambos ámbitos viven en el mismo proyecto Supabase: RLS y los
+RPC derivan el ámbito del perfil autenticado en el servidor, nunca del navegador.
+
+| Regla | Comportamiento |
+| --- | --- |
+| Valor por defecto | `real`; las filas existentes quedan en `real` y no hay migración automática que las mueva a `demo`. |
+| Marcado demo | Los perfiles demo, las plantillas raíz y las asignaciones raíz demo deben marcarse explícitamente con `data_scope = 'demo'` en el host. Las versiones e intentos heredan el ámbito de su plantilla o asignación. |
+| Contrato | Las firmas de los RPC v1 y v2 no cambian; se conservan los contratos y datos v1/v2. |
+| Escritura pública | No hay escritura pública de perfiles ni de `data_scope`; `app_profiles` sigue con lectura de la fila propia. |
+| Cruce de ámbitos | RLS y RPC ocultan y rechazan lecturas y escrituras entre ámbitos, incluidas asignaciones con plantilla de otro ámbito, bandeja e historial. |
+
+La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
+
 ## Biblioteca y editor (administrador)
 
 - **Checklists** abre la biblioteca. La búsqueda por título y el filtro de publicación
@@ -107,10 +124,12 @@ revisión de arquitectura.
 - Si el servidor no confirma la creación, el formulario no permite reenviar;
   verificá primero la bandeja del trabajador, porque la asignación puede existir ya.
 
-Requiere, además de la migración de perfiles, las migraciones
-`202612090002_checklist_templates.sql` y `202612090003_checklist_assignments.sql`
-aplicadas una sola vez en el proyecto demo. La 003 crea la tabla de asignaciones con
-sus políticas RLS y los RPC `checklist_assignment_create` y
+Requiere la [migración de perfiles](supabase/migrations/202612090001_demo_profiles.sql),
+las migraciones `202612090002_checklist_templates.sql` y
+`202612090003_checklist_assignments.sql`, y la
+[016](supabase/migrations/202612090016_demo_data_isolation.sql) para el aislamiento
+real/demo, aplicadas una sola vez en el proyecto demo. La 003 crea la tabla de
+asignaciones con sus políticas RLS y los RPC `checklist_assignment_create` y
 `checklist_assignment_workers`; sin ella el panel muestra un error de carga.
 
 ## Bandeja del trabajador
@@ -243,21 +262,33 @@ comprobá primero con el trabajador si ya la recibió, antes de crear otra.
 El proyecto demo alojado `domino-checklist-demo` tiene aplicadas las migraciones
 [007](supabase/migrations/202612090007_checklist_answer_models.sql) a
 [015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql) además
-de las 001–006, y la aplicación desplegada usa `createDeployedAppServices` con ambas
-opciones v2 activas. Para un proyecto nuevo se deben aplicar 001–015 en orden antes de
-construir la aplicación; la aplicación no ejecuta migraciones.
+de las 001–006, y la 016 está aplicada con los perfiles y datos demo separados del
+ámbito real. La aplicación desplegada usa
+`createDeployedAppServices` con ambas opciones v2 activas. Para un proyecto nuevo se
+deben aplicar 001–016 en orden antes de construir la aplicación; la aplicación no
+ejecuta migraciones.
 
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
-   habilitada. Aplicá una sola vez la [migración de perfiles](supabase/migrations/202612090001_demo_profiles.sql).
+   habilitada. Aplicá una sola vez las migraciones
+   [001](supabase/migrations/202612090001_demo_profiles.sql) a
+   [016](supabase/migrations/202612090016_demo_data_isolation.sql) en orden. La
+   aplicación no ejecuta migraciones.
 2. Creá dos cuentas ficticias en **Authentication → Users** y asignales, desde el
    panel de administración, una fila de `public.app_profiles` con su UUID de
-   Supabase Auth y el rol correspondiente (`admin` o `worker`). No uses cuentas reales.
-3. Iniciá sesión con cada una. Confirmá que la otra fila sea inaccesible y que
+   Supabase Auth y el rol correspondiente (`admin` o `worker`). Para las cuentas demo,
+   marcá explícitamente `data_scope = 'demo'`; sin eso quedan en `real` por defecto.
+   No uses cuentas reales.
+3. Marcá explícitamente con `data_scope = 'demo'` las plantillas raíz
+   (`checklist_templates`) y asignaciones raíz (`checklist_assignments`) de la demo;
+   las versiones e intentos quedan contenidos por esas raíces. No hay escritura
+   pública de perfiles ni de ámbito desde la app.
+4. Iniciá sesión con cada una. Confirmá que la otra fila sea inaccesible y que
    ninguna cuenta pueda escribir en la tabla desde la Data API. La migración
    habilita RLS, concede solo lectura a usuarios autenticados y limita esa lectura
-   a la fila del usuario actual.
+   a la fila del usuario actual. Confirmá también que el administrador demo no ve ni
+   modifica datos reales y que el trabajador demo solo ve sus asignaciones demo.
 
 ## Pendientes y mockups inactivos
 

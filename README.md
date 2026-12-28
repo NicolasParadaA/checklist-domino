@@ -23,9 +23,9 @@ Aplicación web mobile-first de checklists operativos para equipos de tienda Dom
 
 ![Detalle de una inspección enviada con auditoría aprobada](docs/screenshots/worker-inspeccion.png)
 
-## Demo para reclutadores
+## Cuenta demo de prueba
 
-Cuentas demo dedicadas al proyecto de demostración (datos ficticios, sin información real). La asignación **Apertura de turno (demo)** ya tiene una inspección enviada; el administrador demo puede crear más asignaciones y el trabajador demo puede completar una nueva. El administrador demo accede al panel del proyecto de demostración completo; el trabajador demo solo ve sus propias asignaciones. No hay registro público: el acceso es con las cuentas demo anteriores.
+Prueba el flujo con datos ficticios: el administrador demo solo ve las plantillas, trabajadores e historial demo, y gestiona plantillas y asignaciones de ese ámbito; el trabajador solo ve sus propias asignaciones demo. Los datos operativos quedan separados mediante permisos en Supabase. Estas cuentas son compartidas, no hay un entorno por visitante ni registro público.
 
 | Rol | Correo | Contraseña |
 | --- | --- | --- |
