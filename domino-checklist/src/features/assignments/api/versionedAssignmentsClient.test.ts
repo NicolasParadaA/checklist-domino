@@ -13,6 +13,7 @@ const workerId = '44444444-4444-4444-8444-444444444444'
 const otherWorkerId = '55555555-5555-4555-8555-555555555555'
 const assignmentId = '9b2f3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
 const otherAssignmentId = 'abababab-abab-4bab-8bab-abababababab'
+const creationKey = '33333333-3333-4333-8333-333333333333'
 const publishedAt = '2026-12-09T10:00:00.123456+00:00'
 
 const publishedRow = {
@@ -39,6 +40,7 @@ const input: VersionedCreateAssignmentInput = {
   versionId,
   workerId,
   dueOn: '2026-12-12',
+  creationKey,
 }
 
 function setup(body: unknown, status = 200, fails = false) {
@@ -239,6 +241,7 @@ describe('versioned assignments create client', () => {
       p_version_id: versionId,
       p_worker_id: workerId,
       p_due_on: '2026-12-12',
+      p_creation_key: creationKey,
     })
   })
 
@@ -253,13 +256,22 @@ describe('versioned assignments create client', () => {
       p_version_id: versionId,
       p_worker_id: workerId,
       p_due_on: '2028-02-29',
+      p_creation_key: creationKey,
     })
   })
 
-  it('rejects malformed identifiers or dates before any write', async () => {
+  it('rejects malformed identifiers, creation keys or dates before any write', async () => {
+    const missingKey = {
+      versionId,
+      workerId,
+      dueOn: input.dueOn,
+    } as unknown as VersionedCreateAssignmentInput
     const cases: Array<[string, VersionedCreateAssignmentInput]> = [
       ['invalid version id', { ...input, versionId: 'version-1' }],
       ['invalid worker id', { ...input, workerId: 'worker-1' }],
+      ['invalid creation key', { ...input, creationKey: 'creation-1' }],
+      ['empty creation key', { ...input, creationKey: '' }],
+      ['missing creation key', missingKey],
       ['empty date', { ...input, dueOn: '' }],
       ['unpadded date', { ...input, dueOn: '2026-2-03' }],
       ['impossible February day', { ...input, dueOn: '2026-02-30' }],
@@ -300,7 +312,7 @@ describe('versioned assignments create client', () => {
   it('refuses a legacy v1 version through the v2 RPC without falling back', async () => {
     const { client, fetch } = setup({
       code: '55000',
-      message: 'Versioned checklist versions must use the versioned assignment API.',
+      message: 'Legacy checklist versions must use the legacy assignment API.',
     }, 400)
     await expect(client.create(input)).resolves.toEqual({
       ok: false,

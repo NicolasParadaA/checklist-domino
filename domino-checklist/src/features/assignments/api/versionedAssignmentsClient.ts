@@ -28,6 +28,8 @@ export type VersionedCreateAssignmentInput = {
   readonly workerId: string
   /** Calendar date `YYYY-MM-DD`; never converted to an instant. */
   readonly dueOn: string
+  /** Client-held idempotency key; reused only when retrying the same intent. */
+  readonly creationKey: string
 }
 
 export type VersionedAssignmentsFailureReason =
@@ -150,7 +152,7 @@ export function createVersionedAssignmentsClient(client: SupabaseClient): Versio
     async create(input) {
       if (!input || typeof input !== 'object') return INVALID
       if (!isUuid(input.versionId) || !isUuid(input.workerId)
-        || !isFiniteCalendarDate(input.dueOn)) {
+        || !isFiniteCalendarDate(input.dueOn) || !isUuid(input.creationKey)) {
         return INVALID
       }
       try {
@@ -159,6 +161,7 @@ export function createVersionedAssignmentsClient(client: SupabaseClient): Versio
           p_version_id: input.versionId,
           p_worker_id: input.workerId,
           p_due_on: input.dueOn,
+          p_creation_key: input.creationKey,
         })
         if (error) return failure(error.code)
         if (!isUuid(data)) return UNAVAILABLE

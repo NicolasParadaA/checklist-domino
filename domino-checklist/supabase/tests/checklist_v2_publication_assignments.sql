@@ -6,12 +6,14 @@ insert into auth.users (id, aud, role, email) values
   ('a1000000-0000-4000-8000-000000000021', 'authenticated', 'authenticated', 'pub-admin@example.test'),
   ('b1000000-0000-4000-8000-000000000022', 'authenticated', 'authenticated', 'pub-worker@example.test'),
   ('c1000000-0000-4000-8000-000000000023', 'authenticated', 'authenticated', 'pub-banned@example.test'),
-  ('d1000000-0000-4000-8000-000000000024', 'authenticated', 'authenticated', 'pub-deleted@example.test');
+  ('d1000000-0000-4000-8000-000000000024', 'authenticated', 'authenticated', 'pub-deleted@example.test'),
+  ('e1000000-0000-4000-8000-000000000025', 'authenticated', 'authenticated', 'pub-admin-b@example.test');
 insert into public.app_profiles (user_id, role) values
   ('a1000000-0000-4000-8000-000000000021', 'admin'),
   ('b1000000-0000-4000-8000-000000000022', 'worker'),
   ('c1000000-0000-4000-8000-000000000023', 'admin'),
-  ('d1000000-0000-4000-8000-000000000024', 'admin');
+  ('d1000000-0000-4000-8000-000000000024', 'admin'),
+  ('e1000000-0000-4000-8000-000000000025', 'admin');
 update auth.users set banned_until = '2099-01-01T00:00:00Z'
   where id = 'c1000000-0000-4000-8000-000000000023';
 update auth.users set deleted_at = '2026-01-01T00:00:00Z'
@@ -20,12 +22,24 @@ update auth.users set deleted_at = '2026-01-01T00:00:00Z'
 do $$
 declare
   admin_id constant uuid := 'a1000000-0000-4000-8000-000000000021';
+  admin_b_id constant uuid := 'e1000000-0000-4000-8000-000000000025';
   worker_id constant uuid := 'b1000000-0000-4000-8000-000000000022';
   banned_id constant uuid := 'c1000000-0000-4000-8000-000000000023';
   deleted_id constant uuid := 'd1000000-0000-4000-8000-000000000024';
   missing_id constant uuid := 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   creation_key constant uuid := '11111111-1111-4111-8111-111111111111';
   empty_key constant uuid := '22222222-2222-4222-8222-222222222222';
+  assignment_key constant uuid := '31111111-1111-4111-8111-111111111111';
+  second_key constant uuid := '32222222-2222-4222-8222-222222222222';
+  legacy_reject_key constant uuid := '33111111-1111-4111-8111-111111111111';
+  draft_reject_key constant uuid := '33222222-2222-4222-8222-222222222222';
+  date_reject_key constant uuid := '33333333-3333-4333-8333-333333333333';
+  infinite_reject_key constant uuid := '33444444-4444-4444-8444-444444444444';
+  worker_reject_key constant uuid := '33555555-5555-4555-8555-555555555555';
+  missing_reject_key constant uuid := '33666666-6666-4666-8666-666666666666';
+  banned_reject_key constant uuid := '33777777-7777-4777-8777-777777777777';
+  worker_role_key constant uuid := '33888888-8888-4888-8888-888888888888';
+  deleted_reject_key constant uuid := '33999999-9999-4999-8999-999999999999';
   default_options constant jsonb := '[
     {"id":"e1000000-0000-4000-8000-000000000001","label":"Conforme","outcome":"favorable","credit":"full"},
     {"id":"e1000000-0000-4000-8000-000000000002","label":"No conforme","outcome":"unfavorable","credit":"zero"},
@@ -58,10 +72,16 @@ declare
   v2_saved_at jsonb;
   empty_id uuid;
   assignment_id uuid;
+  replay_id uuid;
+  second_assignment_id uuid;
+  actor_b_assignment_id uuid;
   legacy_assignment uuid;
   rejected boolean;
   item jsonb;
   pending_count integer;
+  assignment_rows integer;
+  receipt_rows integer;
+  role_name text;
 begin
   perform set_config('request.jwt.claim.sub', admin_id::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
@@ -108,7 +128,11 @@ begin
   rejected := false;
   begin
     perform public.checklist_template_v2_publish(legacy_draft.template_id, legacy_draft.id, v2_revision);
-  exception when sqlstate '55000' then rejected := true;
+  exception when sqlstate '55000' then
+    rejected := true;
+    if sqlerrm is distinct from 'Legacy checklist drafts must use the legacy publish API.' then
+      raise exception 'V2 publish legacy guidance incorrect: %', sqlerrm;
+    end if;
   end;
   if not rejected then raise exception 'Legacy v1 draft published through v2 API'; end if;
   rejected := false;
@@ -208,57 +232,211 @@ begin
     raise exception 'Versioned assignment catalog leaked draft or v1 versions';
   end if;
 
-  -- Invalid assignments fail without inserting rows.
+  -- Invalid and unauthorized assignments fail without inserting rows or receipts.
   rejected := false;
   begin
-    perform public.checklist_assignment_v2_create(saved_v1.id, worker_id, '2026-12-13');
-  exception when sqlstate '55000' then rejected := true;
+    perform public.checklist_assignment_v2_create(saved_v1.id, worker_id, '2026-12-13', legacy_reject_key);
+  exception when sqlstate '55000' then
+    rejected := true;
+    if sqlerrm is distinct from 'Legacy checklist versions must use the legacy assignment API.' then
+      raise exception 'V2 assignment legacy guidance incorrect: %', sqlerrm;
+    end if;
   end;
   if not rejected then raise exception 'Assigned v1 through v2 API'; end if;
   rejected := false;
   begin
-    perform public.checklist_assignment_v2_create(empty_id, worker_id, '2026-12-13');
+    perform public.checklist_assignment_v2_create(empty_id, worker_id, '2026-12-13', draft_reject_key);
   exception when sqlstate 'P0002' then rejected := true;
   end;
   if not rejected then raise exception 'Assigned unpublished v2 draft'; end if;
   rejected := false;
   begin
-    perform public.checklist_assignment_v2_create(v2_id, worker_id, null::date);
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, null::date, date_reject_key);
   exception when sqlstate '22023' then rejected := true;
   end;
   if not rejected then raise exception 'Assigned without due date'; end if;
   rejected := false;
   begin
-    perform public.checklist_assignment_v2_create(v2_id, admin_id, '2026-12-13');
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, 'infinity'::date, infinite_reject_key);
+  exception when sqlstate '22023' then rejected := true;
+  end;
+  if not rejected then raise exception 'Assigned with infinite due date'; end if;
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(v2_id, admin_id, '2026-12-13', worker_reject_key);
   exception when sqlstate 'P0002' then rejected := true;
   end;
   if not rejected then raise exception 'Assigned to non-worker'; end if;
   rejected := false;
   begin
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', null);
+  exception when sqlstate '22023' then rejected := true;
+  end;
+  if not rejected then raise exception 'Assigned without creation key'; end if;
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(missing_id, worker_id, '2026-12-13', missing_reject_key);
+  exception when sqlstate 'P0002' then rejected := true;
+  end;
+  if not rejected then raise exception 'Assigned missing version'; end if;
+  rejected := false;
+  begin
     perform public.checklist_assignment_create(v2_id, worker_id, '2026-12-13');
-  exception when sqlstate '55000' then rejected := true;
+  exception when sqlstate '55000' then
+    rejected := true;
+    if sqlerrm is distinct from 'Versioned checklist versions must use the versioned assignment API.' then
+      raise exception 'Legacy assignment v2 guidance incorrect: %', sqlerrm;
+    end if;
   end;
   if not rejected then raise exception 'Legacy assignment accepted v2 version'; end if;
   perform set_config('request.jwt.claim.sub', banned_id::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', banned_id, 'role', 'authenticated')::text, true);
   rejected := false;
   begin
-    perform public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13');
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', banned_reject_key);
   exception when sqlstate '42501' then rejected := true;
   end;
   if not rejected then raise exception 'Banned admin assigned version'; end if;
-
-  -- Exact v2 assignment succeeds and is visible only in the v2 pending lane.
-  perform set_config('request.jwt.claim.sub', admin_id::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
-  assignment_id := public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13');
+  perform set_config('request.jwt.claim.sub', worker_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', worker_id, 'role', 'authenticated')::text, true);
   rejected := false;
   begin
-    perform public.checklist_assignment_create(saved_v1.id, worker_id, '2026-12-14');
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, null::date, worker_role_key);
   exception when sqlstate '42501' then rejected := true;
   end;
-  if rejected then raise exception 'Legacy v1 assignment parity failed'; end if;
-  legacy_assignment := public.checklist_assignment_create(saved_v1.id, worker_id, '2026-12-14');
+  if not rejected then raise exception 'Worker assigned version'; end if;
+  perform set_config('request.jwt.claim.sub', deleted_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', deleted_id, 'role', 'authenticated')::text, true);
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, null::date, deleted_reject_key);
+  exception when sqlstate '42501' then rejected := true;
+  end;
+  if not rejected then raise exception 'Deleted admin assigned version'; end if;
+
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 0 or receipt_rows <> 0 then
+    raise exception 'Rejected assignments or role failures left rows or receipts';
+  end if;
+  perform set_config('request.jwt.claim.sub', admin_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+
+  -- Exact v2 assignment succeeds, replays idempotently and stays private to its actor.
+  assignment_id := public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', assignment_key);
+  if assignment_id is null then
+    raise exception 'Exact v2 assignment did not return an id';
+  end if;
+  replay_id := public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', assignment_key);
+  if replay_id is distinct from assignment_id then
+    raise exception 'Assignment replay returned a different id';
+  end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 1 or receipt_rows <> 1
+    or (select r.assignment_id from public.checklist_assignment_v2_create_receipts r
+        where r.actor_id = admin_id and r.creation_key = assignment_key) is distinct from assignment_id then
+    raise exception 'Assignment replay duplicated rows or stored a different receipt';
+  end if;
+  set local role authenticated;
+
+  -- Reusing the same key with any changed payload is a generic conflict.
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(saved_v1.id, worker_id, '2026-12-13', assignment_key);
+  exception when sqlstate '22023' then rejected := true;
+  end;
+  if not rejected then raise exception 'Reused key accepted a different version'; end if;
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(v2_id, admin_id, '2026-12-13', assignment_key);
+  exception when sqlstate '22023' then rejected := true;
+  end;
+  if not rejected then raise exception 'Reused key accepted a different worker'; end if;
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-14', assignment_key);
+  exception when sqlstate '22023' then rejected := true;
+  end;
+  if not rejected then raise exception 'Reused key accepted a different date'; end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 1 or receipt_rows <> 1
+    or (select r.assignment_id from public.checklist_assignment_v2_create_receipts r
+        where r.actor_id = admin_id and r.creation_key = assignment_key) is distinct from assignment_id then
+    raise exception 'Reused key payload conflicts changed stored state';
+  end if;
+  set local role authenticated;
+
+  -- A different key creates another legitimate assignment.
+  second_assignment_id := public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', second_key);
+  if second_assignment_id is null or second_assignment_id is not distinct from assignment_id then
+    raise exception 'A different creation key did not create a new assignment';
+  end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 2 or receipt_rows <> 2 then
+    raise exception 'A different creation key created wrong rows or receipts';
+  end if;
+  set local role authenticated;
+
+  -- Another actor may use the same key independently.
+  perform set_config('request.jwt.claim.sub', admin_b_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_b_id, 'role', 'authenticated')::text, true);
+  actor_b_assignment_id := public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', assignment_key);
+  if actor_b_assignment_id is null
+    or actor_b_assignment_id in (assignment_id, second_assignment_id) then
+    raise exception 'Another actor reused an assignment receipt';
+  end if;
+  perform set_config('request.jwt.claim.sub', admin_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  if public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', assignment_key)
+      is distinct from assignment_id then
+    raise exception 'Actor isolation changed the stored assignment id';
+  end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 3 or receipt_rows <> 3
+    or (select count(*) from public.checklist_assignment_v2_create_receipts r
+        where r.creation_key = assignment_key) <> 2
+    or exists (
+      select 1 from public.checklist_assignment_v2_create_receipts r
+      where r.creation_key in (
+        legacy_reject_key, draft_reject_key, date_reject_key, infinite_reject_key,
+        worker_reject_key, missing_reject_key, banned_reject_key, worker_role_key,
+        deleted_reject_key
+      )
+    ) then
+    raise exception 'Assignment receipt isolation, uniqueness or failure cleanup is wrong';
+  end if;
+  perform set_config('request.jwt.claim.sub', admin_id::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', admin_id, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+
+  -- Legacy v1 assignment parity: one call creates one exact row and v1 shape.
+  legacy_assignment := null;
+  rejected := false;
+  begin
+    legacy_assignment := public.checklist_assignment_create(saved_v1.id, worker_id, '2026-12-14');
+  exception when sqlstate '42501' then rejected := true;
+  end;
+  if rejected or legacy_assignment is null then raise exception 'Legacy v1 assignment parity failed'; end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  if assignment_rows <> 4
+    or (select count(*) from public.checklist_assignments a
+        where a.template_version_id = saved_v1.id
+          and a.worker_id = 'b1000000-0000-4000-8000-000000000022'::uuid
+          and a.due_on = date '2026-12-14') <> 1 then
+    raise exception 'Legacy v1 assignment parity created wrong rows';
+  end if;
+  set local role authenticated;
 
   perform set_config('request.jwt.claim.sub', worker_id::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', worker_id, 'role', 'authenticated')::text, true);
@@ -276,14 +454,56 @@ begin
     where p.id = legacy_assignment;
   if pending_count <> 1 then raise exception 'v1 assignment missing from legacy pending'; end if;
 
-  -- New public entry points are authenticated-only.
-  if has_function_privilege('anon', 'public.checklist_template_v2_list()', 'execute')
+  -- New public entry points and private receipts keep exact grants and RLS.
+  rejected := false;
+  begin
+    perform count(*) from public.checklist_assignment_v2_create_receipts;
+  exception when sqlstate '42501' then rejected := true;
+  end;
+  if not rejected then raise exception 'Authenticated client read assignment receipts directly'; end if;
+  reset role;
+  if to_regprocedure('public.checklist_assignment_v2_create(uuid,uuid,date)') is not null
+    or to_regprocedure('public.checklist_assignment_v2_create(uuid,uuid,date,uuid)') is null
+    or has_function_privilege('anon', 'public.checklist_template_v2_list()', 'execute')
     or has_function_privilege('anon', 'public.checklist_template_v2_publish(uuid,uuid,uuid)', 'execute')
     or has_function_privilege('anon', 'public.checklist_assignment_v2_published()', 'execute')
-    or has_function_privilege('anon', 'public.checklist_assignment_v2_create(uuid,uuid,date)', 'execute')
+    or has_function_privilege('anon', 'public.checklist_assignment_v2_create(uuid,uuid,date,uuid)', 'execute')
+    or has_function_privilege('anon', 'public.checklist_assignment_create(uuid,uuid,date)', 'execute')
     or not has_function_privilege('authenticated', 'public.checklist_template_v2_publish(uuid,uuid,uuid)', 'execute')
-    or not has_function_privilege('authenticated', 'public.checklist_assignment_v2_create(uuid,uuid,date)', 'execute') then
+    or not has_function_privilege('authenticated', 'public.checklist_assignment_v2_create(uuid,uuid,date,uuid)', 'execute')
+    or not has_function_privilege('authenticated', 'public.checklist_assignment_create(uuid,uuid,date)', 'execute')
+    or exists (
+      select 1 from pg_proc p
+      where p.oid = 'public.checklist_assignment_v2_create(uuid,uuid,date,uuid)'::regprocedure
+        and p.proacl is not null
+        and exists (select 1 from unnest(p.proacl) acl where acl::text like '=X%')
+    ) then
     raise exception 'Versioned publication/assignment grants incorrect';
+  end if;
+  foreach role_name in array array['anon', 'authenticated'] loop
+    if has_table_privilege(role_name, 'public.checklist_assignment_v2_create_receipts', 'SELECT')
+      or has_table_privilege(role_name, 'public.checklist_assignment_v2_create_receipts', 'INSERT')
+      or has_table_privilege(role_name, 'public.checklist_assignment_v2_create_receipts', 'UPDATE')
+      or has_table_privilege(role_name, 'public.checklist_assignment_v2_create_receipts', 'DELETE') then
+      raise exception 'Client role % has direct assignment receipt privileges', role_name;
+    end if;
+  end loop;
+  if not (select c.relrowsecurity from pg_class c
+      where c.oid = 'public.checklist_assignment_v2_create_receipts'::regclass) then
+    raise exception 'Assignment receipt table does not enable row level security';
+  end if;
+  set local role anon;
+  rejected := false;
+  begin
+    perform public.checklist_assignment_v2_create(v2_id, worker_id, '2026-12-13', second_key);
+  exception when sqlstate '42501' then rejected := true;
+  end;
+  if not rejected then raise exception 'Anonymous caller reached versioned assignment creation'; end if;
+  reset role;
+  select count(*) into assignment_rows from public.checklist_assignments;
+  select count(*) into receipt_rows from public.checklist_assignment_v2_create_receipts;
+  if assignment_rows <> 4 or receipt_rows <> 3 then
+    raise exception 'Denied anon access or rejected assignment operations changed stored state';
   end if;
 end;
 $$;

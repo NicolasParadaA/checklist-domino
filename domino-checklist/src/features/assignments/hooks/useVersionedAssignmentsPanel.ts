@@ -41,6 +41,7 @@ type PanelState = {
   readonly versionId: string
   readonly workerId: string
   readonly dueOn: string
+  readonly creationKey: string
   readonly validation: VersionedAssignmentFieldErrors
   readonly submitting: boolean
   readonly notice: VersionedAssignmentsNotice | null
@@ -53,6 +54,10 @@ const NO_FIELD_ERRORS: VersionedAssignmentFieldErrors = {
   date: false,
 }
 
+function newCreationKey(): string {
+  return crypto.randomUUID()
+}
+
 function initialState(source: Source): PanelState {
   return {
     source,
@@ -63,6 +68,7 @@ function initialState(source: Source): PanelState {
     versionId: '',
     workerId: '',
     dueOn: '',
+    creationKey: newCreationKey(),
     validation: NO_FIELD_ERRORS,
     submitting: false,
     notice: null,
@@ -182,12 +188,14 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
   }
 
   function changeVersion(value: string) {
+    const nextCreationKey = newCreationKey()
     setState((previous) => {
       if (previous.source !== activeSource || previous.load !== 'ready'
         || previous.submitting) return previous
       return {
         ...previous,
         versionId: value,
+        creationKey: nextCreationKey,
         validation: { ...previous.validation, version: false },
         notice: previous.recovery === 'none' ? null : previous.notice,
       }
@@ -195,12 +203,14 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
   }
 
   function changeWorker(value: string) {
+    const nextCreationKey = newCreationKey()
     setState((previous) => {
       if (previous.source !== activeSource || previous.load !== 'ready'
         || previous.submitting) return previous
       return {
         ...previous,
         workerId: value,
+        creationKey: nextCreationKey,
         validation: { ...previous.validation, worker: false },
         notice: previous.recovery === 'none' ? null : previous.notice,
       }
@@ -208,12 +218,14 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
   }
 
   function changeDueOn(value: string) {
+    const nextCreationKey = newCreationKey()
     setState((previous) => {
       if (previous.source !== activeSource || previous.load !== 'ready'
         || previous.submitting) return previous
       return {
         ...previous,
         dueOn: value,
+        creationKey: nextCreationKey,
         validation: { ...previous.validation, date: false },
         notice: previous.recovery === 'none' ? null : previous.notice,
       }
@@ -248,6 +260,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
     submitLock.current = true
     const sessionAt = session.current
     const dueOn = snapshot.dueOn
+    const creationKey = snapshot.creationKey
     setState((previous) => previous.source !== source
       ? previous
       : {
@@ -262,6 +275,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
         versionId: version.id,
         workerId: worker.id,
         dueOn,
+        creationKey,
       })
     } catch {
       result = { ok: false, reason: 'unavailable' }
@@ -271,6 +285,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
 
     if (result.ok && result.data && typeof result.data.id === 'string'
       && nonblank(result.data.id)) {
+      const nextCreationKey = newCreationKey()
       setState((previous) => previous.source !== source
         ? previous
         : {
@@ -280,6 +295,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
             versionId: '',
             workerId: '',
             dueOn: '',
+            creationKey: nextCreationKey,
             validation: NO_FIELD_ERRORS,
             notice: {
               kind: 'confirmed',
@@ -303,23 +319,27 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
       return
     }
     if (result.reason === 'missing') {
+      const nextCreationKey = newCreationKey()
       setState((previous) => previous.source !== source
         ? previous
         : {
             ...previous,
             submitting: false,
             recovery: 'needs-refresh',
+            creationKey: nextCreationKey,
             notice: { kind: 'failure', reason: 'missing' },
           })
       return
     }
     const reason = result.reason
+    const nextCreationKey = newCreationKey()
     setState((previous) => previous.source !== source
       ? previous
       : {
           ...previous,
           submitting: false,
           recovery: 'none',
+          creationKey: nextCreationKey,
           notice: { kind: 'failure', reason },
         })
   }

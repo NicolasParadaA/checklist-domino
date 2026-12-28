@@ -16,7 +16,9 @@ const otherTemplateId = 'b2222222-2222-4222-8222-222222222222'
 const workerId = '44444444-4444-4444-8444-444444444444'
 const otherWorkerId = '55555555-5555-4555-8555-555555555555'
 const assignmentId = '9b2f3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+const otherAssignmentId = 'abababab-abab-4bab-8bab-abababababab'
 const publishedAt = '2026-12-09T10:00:00Z'
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const versions: readonly VersionedPublishedAssignment[] = [
   {
@@ -135,10 +137,12 @@ describe('VersionedAssignmentsPanel', () => {
     })
     await user.click(fields.submit)
 
-    expect(create).toHaveBeenCalledExactlyOnceWith({
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][0]).toEqual({
       versionId: otherVersionId,
       workerId,
       dueOn: '2028-02-29',
+      creationKey: expect.stringMatching(UUID_PATTERN),
     })
     expect(screen.getByRole('button', { name: 'Asignando…' })).toBeDisabled()
     expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
@@ -254,6 +258,13 @@ describe('VersionedAssignmentsPanel', () => {
       expect(alert).toHaveTextContent('No pudimos confirmar la asignación. No se reenviará automáticamente')
       expect(alert).toHaveTextContent('Actualizar opciones')
       expect(create).toHaveBeenCalledTimes(1)
+      const firstInput = create.mock.calls[0][0]
+      expect(firstInput.creationKey).toMatch(UUID_PATTERN)
+      expect(firstInput).toMatchObject({
+        versionId,
+        workerId,
+        dueOn: '2026-12-31',
+      })
       expect(screen.getByRole('button', { name: 'Asignar checklist versionada' })).toBeDisabled()
       expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
 
@@ -274,14 +285,69 @@ describe('VersionedAssignmentsPanel', () => {
 
       await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
       expect(create).toHaveBeenCalledTimes(2)
-      expect(create).toHaveBeenLastCalledWith({
-        versionId,
-        workerId,
-        dueOn: '2026-12-31',
-      })
+      expect(create.mock.calls[1][0]).toEqual(firstInput)
       expect(await screen.findByRole('alert')).toHaveTextContent(`Identificador: ${assignmentId}`)
     },
   )
+
+  it('rotates the creation key after a confirmed assignment so the same selection creates a new request', async () => {
+    const create = vi.fn<VersionedAssignmentsClient['create']>()
+      .mockResolvedValueOnce({ ok: true, data: { id: assignmentId } })
+      .mockResolvedValueOnce({ ok: true, data: { id: otherAssignmentId } })
+    const client = fakeClient({ create })
+    const user = setupUser()
+    render(<VersionedAssignmentsPanel client={client} />)
+    const fields = await readyFields()
+    await fillValid(user, fields)
+    await user.click(fields.submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Identificador: ${assignmentId}`)
+    expect(create).toHaveBeenCalledTimes(1)
+    const firstInput = create.mock.calls[0][0]
+
+    await fillValid(user, fields)
+    await user.click(fields.submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent(`Identificador: ${otherAssignmentId}`)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create.mock.calls[1][0]).toMatchObject({
+      versionId,
+      workerId,
+      dueOn: '2026-12-31',
+    })
+    expect(create.mock.calls[1][0].creationKey).toMatch(UUID_PATTERN)
+    expect(create.mock.calls[1][0].creationKey).not.toBe(firstInput.creationKey)
+  })
+
+  it('rotates the creation key when selection changes, but never auto-submits', async () => {
+    const create = vi.fn<VersionedAssignmentsClient['create']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unavailable' })
+      .mockResolvedValueOnce({ ok: true, data: { id: assignmentId } })
+    const client = fakeClient({ create })
+    const user = setupUser()
+    render(<VersionedAssignmentsPanel client={client} />)
+    const fields = await readyFields()
+    await fillValid(user, fields)
+    await user.click(fields.submit)
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos confirmar la asignación')
+    expect(create).toHaveBeenCalledTimes(1)
+    const uncertainInput = create.mock.calls[0][0]
+
+    fireEvent.change(fields.dueOn, { target: { value: '2027-01-15' } })
+    await Promise.resolve()
+    expect(create).toHaveBeenCalledTimes(1)
+    await user.click(fields.refresh)
+    await waitFor(() => expect(
+      screen.getByRole('button', { name: 'Asignar checklist versionada' }),
+    ).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(create.mock.calls[1][0]).toMatchObject({
+      versionId,
+      workerId,
+      dueOn: '2027-01-15',
+    })
+    expect(create.mock.calls[1][0].creationKey).toMatch(UUID_PATTERN)
+    expect(create.mock.calls[1][0].creationKey).not.toBe(uncertainInput.creationKey)
+  })
 
   it.each([
     ['missing', /La versión publicada o el trabajador ya no está disponible/, true],
@@ -305,6 +371,8 @@ describe('VersionedAssignmentsPanel', () => {
       expect(alert).toHaveTextContent(pattern)
       expect(alert).toHaveTextContent(/no se creó ninguna asignación/i)
       expect(create).toHaveBeenCalledTimes(1)
+      const rejectedInput = create.mock.calls[0][0]
+      expect(rejectedInput.creationKey).toMatch(UUID_PATTERN)
       expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
       expect(client.listPublished).toHaveBeenCalledTimes(1)
       expect(client.listWorkers).toHaveBeenCalledTimes(1)
@@ -323,6 +391,16 @@ describe('VersionedAssignmentsPanel', () => {
       } else {
         expect(submit).toBeEnabled()
       }
+
+      await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
+      expect(create).toHaveBeenCalledTimes(2)
+      expect(create.mock.calls[1][0]).toMatchObject({
+        versionId,
+        workerId,
+        dueOn: '2026-12-31',
+      })
+      expect(create.mock.calls[1][0].creationKey).toMatch(UUID_PATTERN)
+      expect(create.mock.calls[1][0].creationKey).not.toBe(rejectedInput.creationKey)
     },
   )
 

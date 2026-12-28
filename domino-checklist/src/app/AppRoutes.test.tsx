@@ -65,6 +65,7 @@ const versionedTemplateRevisionId = '34343434-3434-4343-8343-343434343434'
 const versionedPublishedAt = '2026-12-09T10:00:00Z'
 const versionedAssignmentVersionId = '56565656-5656-4565-8565-565656565656'
 const versionedCreatedAssignmentId = '67676767-6767-4676-8676-676767676767'
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const legacyHistoryAttempt: InspectionHistoryAttempt = {
   workerId,
@@ -738,11 +739,13 @@ describe('AppRoutes adapter composition', () => {
     })
     await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
 
-    await waitFor(() => expect(fakes.versionedAssignmentsCreate).toHaveBeenCalledExactlyOnceWith({
+    await waitFor(() => expect(fakes.versionedAssignmentsCreate).toHaveBeenCalledTimes(1))
+    expect(fakes.versionedAssignmentsCreate.mock.calls[0][0]).toEqual({
       versionId: versionedAssignmentVersionId,
       workerId,
       dueOn: '2026-12-31',
-    }))
+      creationKey: expect.stringMatching(UUID_PATTERN),
+    })
     expect(await screen.findByText(new RegExp(`Identificador: ${versionedCreatedAssignmentId}`)))
       .toBeInTheDocument()
     expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
@@ -792,10 +795,12 @@ describe('AppRoutes adapter composition', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'El servidor rechazó los datos de la asignación. Revisa la versión, el trabajador y la fecha; no se creó ninguna asignación.',
     )
-    expect(assignments.versionedAssignmentsCreate).toHaveBeenCalledExactlyOnceWith({
+    expect(assignments.versionedAssignmentsCreate).toHaveBeenCalledTimes(1)
+    expect(assignments.versionedAssignmentsCreate.mock.calls[0][0]).toEqual({
       versionId: versionedAssignmentVersionId,
       workerId,
       dueOn: '2026-12-31',
+      creationKey: expect.stringMatching(UUID_PATTERN),
     })
     expect(assignments.assignmentsListPublished).not.toHaveBeenCalled()
     expect(assignments.assignmentsListWorkers).not.toHaveBeenCalled()
