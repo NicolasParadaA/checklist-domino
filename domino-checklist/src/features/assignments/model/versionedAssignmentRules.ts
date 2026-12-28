@@ -45,13 +45,21 @@ export function validateVersionedAssignmentChoice(
   }
 }
 
+export type PublishedVersionClassification<T extends VersionedPublishedAssignment> = {
+  readonly latestByTemplate: ReadonlyMap<string, T>
+  readonly latest: readonly T[]
+  readonly older: readonly T[]
+}
+
 /**
  * Latest published version per templateId, chosen by highest numeric version
  * (never by title), preserving the server's relative order among survivors.
+ * The first entry wins an equal-version tie so every entry has one
+ * identity-based latest/older classification.
  */
-export function latestPublishedVersions<T extends VersionedPublishedAssignment>(
+export function classifyPublishedVersions<T extends VersionedPublishedAssignment>(
   versions: readonly T[],
-): T[] {
+): PublishedVersionClassification<T> {
   const latestByTemplate = new Map<string, T>()
   for (const candidate of versions) {
     const current = latestByTemplate.get(candidate.templateId)
@@ -59,9 +67,29 @@ export function latestPublishedVersions<T extends VersionedPublishedAssignment>(
       latestByTemplate.set(candidate.templateId, candidate)
     }
   }
-  return versions.filter(
-    (candidate) => latestByTemplate.get(candidate.templateId) === candidate,
-  )
+  const latest: T[] = []
+  const older: T[] = []
+  for (const candidate of versions) {
+    if (latestByTemplate.get(candidate.templateId) === candidate) {
+      latest.push(candidate)
+    } else {
+      older.push(candidate)
+    }
+  }
+  return { latestByTemplate, latest, older }
+}
+
+export function isLatestPublishedVersion<T extends VersionedPublishedAssignment>(
+  version: T,
+  latestByTemplate: ReadonlyMap<string, T>,
+): boolean {
+  return latestByTemplate.get(version.templateId) === version
+}
+
+export function latestPublishedVersions<T extends VersionedPublishedAssignment>(
+  versions: readonly T[],
+): T[] {
+  return [...classifyPublishedVersions(versions).latest]
 }
 
 /**
@@ -73,4 +101,28 @@ export function visiblePublishedVersions<T extends VersionedPublishedAssignment>
   showOlder: boolean,
 ): T[] {
   return showOlder ? [...versions] : latestPublishedVersions(versions)
+}
+
+export type VersionSelectionReconciliation = {
+  readonly versionId: string
+  readonly rotateCreationKey: boolean
+}
+
+/**
+ * Single policy for keeping or clearing a selected published version after the
+ * catalog or older-version visibility changes. Clearing a non-empty selection
+ * rotates the creation key so the next intent cannot reuse the previous one.
+ */
+export function reconcileVersionSelection<T extends VersionedPublishedAssignment>(
+  versions: readonly T[],
+  showOlder: boolean,
+  versionId: string,
+): VersionSelectionReconciliation {
+  if (versionId === '') {
+    return { versionId: '', rotateCreationKey: false }
+  }
+  const visible = visiblePublishedVersions(versions, showOlder)
+  return visible.some((entry) => entry.id === versionId)
+    ? { versionId, rotateCreationKey: false }
+    : { versionId: '', rotateCreationKey: true }
 }

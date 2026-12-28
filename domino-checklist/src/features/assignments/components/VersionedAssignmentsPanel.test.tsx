@@ -745,4 +745,141 @@ describe('VersionedAssignmentsPanel', () => {
       randomUuid.mockRestore()
     }
   })
+
+  it('classifies equal-version duplicate published entries consistently in badges, summary and warnings', async () => {
+    const duplicateVersionId = 'a4444444-4444-4444-8444-444444444444'
+    const equalDuplicates: readonly VersionedPublishedAssignment[] = [
+      {
+        id: versionId,
+        templateId,
+        version: 2,
+        title: 'Montacargas',
+        area: 'vehicles',
+        publishedAt,
+        answerSchema: 2,
+      },
+      {
+        id: duplicateVersionId,
+        templateId,
+        version: 2,
+        title: 'Montacargas renombrada',
+        area: 'vehicles',
+        publishedAt,
+        answerSchema: 2,
+      },
+      {
+        id: otherVersionId,
+        templateId: otherTemplateId,
+        version: 1,
+        title: 'Bodega',
+        area: 'premises',
+        publishedAt,
+        answerSchema: 2,
+      },
+    ]
+    const client = fakeClient({
+      listPublished: vi.fn(async () => ({ ok: true as const, data: equalDuplicates })),
+    })
+    const user = setupUser()
+    render(<VersionedAssignmentsPanel client={client} />)
+    const fields = await readyFields()
+
+    expect(within(fields.versionGroup).getAllByRole('radio').map((radio) => radio.getAttribute('value')))
+      .toEqual([versionId, otherVersionId])
+    expect(within(fields.versionGroup).getAllByText('Última publicada')).toHaveLength(2)
+    expect(screen.queryByRole('radio', { name: /Montacargas renombrada/ })).not.toBeInTheDocument()
+
+    await user.click(fields.olderToggle)
+    const olderGroup = screen.getByRole('radiogroup', { name: 'Versiones antiguas' })
+    expect(within(olderGroup).getByRole('radio', { name: /Montacargas renombrada/ }))
+      .toBeInTheDocument()
+    expect(within(olderGroup).getByText('Versión antigua')).toBeInTheDocument()
+    expect(within(fields.versionGroup).getAllByText('Última publicada')).toHaveLength(2)
+
+    await chooseVersion(user, /Montacargas renombrada.*Vehículos · v2/)
+    const summary = screen.getByRole('complementary', {
+      name: 'Resumen de la asignación',
+    })
+    expect(within(summary).getByText('Montacargas renombrada')).toBeInTheDocument()
+    expect(within(summary).getByText('Versión antigua · v2')).toBeInTheDocument()
+    expect(within(summary).getByText('Vehículos · v2')).toBeInTheDocument()
+    expect(within(summary).getByText('Asignarás una versión antigua.')).toBeInTheDocument()
+    expect(within(summary).getByText('La última publicada de esta checklist es v2.'))
+      .toBeInTheDocument()
+    expect(screen.getByText('Versión antigua seleccionada explícitamente.')).toBeInTheDocument()
+  })
+
+  it('clears a latest selection that becomes old after refresh and rotates the creation key for the next submit', async () => {
+    const newerVersionId = 'a5555555-5555-4555-8555-555555555555'
+    const refreshedVersions: readonly VersionedPublishedAssignment[] = [
+      ...versions,
+      {
+        id: newerVersionId,
+        templateId,
+        version: 3,
+        title: 'Montacargas',
+        area: 'vehicles',
+        publishedAt: '2026-12-10T10:00:00Z',
+        answerSchema: 2,
+      },
+    ]
+    const listPublished = vi.fn<VersionedAssignmentsClient['listPublished']>()
+      .mockResolvedValueOnce({ ok: true, data: versions })
+      .mockResolvedValueOnce({ ok: true, data: refreshedVersions })
+    const create = vi.fn<VersionedAssignmentsClient['create']>(
+      async () => ({ ok: true, data: { id: assignmentId } }),
+    )
+    const client = fakeClient({ listPublished, create })
+    const generatedKeys: string[] = []
+    const originalRandomUuid = crypto.randomUUID.bind(crypto)
+    const randomUuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+      const key = originalRandomUuid()
+      generatedKeys.push(key)
+      return key
+    })
+    try {
+      const user = setupUser()
+      render(<VersionedAssignmentsPanel client={client} />)
+      const fields = await readyFields()
+      await fillValid(user, fields)
+      const keyBeforeRefresh = generatedKeys.at(-1)
+      expect(keyBeforeRefresh).toMatch(UUID_PATTERN)
+      const keysBeforeRefresh = generatedKeys.length
+
+      await user.click(fields.refresh)
+      await waitFor(() => expect(listPublished).toHaveBeenCalledTimes(2))
+      expect(await screen.findByRole('radio', { name: /Vehículos · v3/ })).toBeEnabled()
+      expect(screen.queryByRole('radio', { name: /Vehículos · v2/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+      const summary = screen.getByRole('complementary', {
+        name: 'Resumen de la asignación',
+      })
+      expect(within(summary).getByText('Sin seleccionar')).toBeInTheDocument()
+      expect(within(summary).queryByText('Montacargas')).not.toBeInTheDocument()
+      expect(screen.queryByText('Asignarás una versión antigua.')).not.toBeInTheDocument()
+      expect(generatedKeys.length).toBe(keysBeforeRefresh + 1)
+      const keyAfterRefresh = generatedKeys.at(-1)
+      expect(keyAfterRefresh).toMatch(UUID_PATTERN)
+      expect(keyAfterRefresh).not.toBe(keyBeforeRefresh)
+      expect(create).not.toHaveBeenCalled()
+
+      await chooseVersion(user, /Vehículos · v3/)
+      const keyForNextSubmit = generatedKeys.at(-1)
+      expect(keyForNextSubmit).toMatch(UUID_PATTERN)
+      expect(keyForNextSubmit).not.toBe(keyBeforeRefresh)
+      expect(keyForNextSubmit).not.toBe(keyAfterRefresh)
+      expect(fields.worker).toHaveValue(workerId)
+      expect(fields.dueOn).toHaveValue('2026-12-31')
+      await user.click(fields.submit)
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0]).toMatchObject({
+        versionId: newerVersionId,
+        workerId,
+        dueOn: '2026-12-31',
+      })
+      expect(create.mock.calls[0][0].creationKey).toBe(keyForNextSubmit)
+    } finally {
+      randomUuid.mockRestore()
+    }
+  })
 })

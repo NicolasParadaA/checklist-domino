@@ -14,7 +14,7 @@ import {
   type VersionedAssignmentsNotice,
 } from '../hooks/useVersionedAssignmentsPanel'
 import {
-  latestPublishedVersions,
+  isLatestPublishedVersion,
   type VersionedAssignmentFieldErrors,
 } from '../model/versionedAssignmentRules'
 
@@ -106,6 +106,7 @@ function validationMessages(errors: VersionedAssignmentFieldErrors, prefix: stri
 export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelProps) {
   const {
     versions,
+    latestByTemplate,
     workers,
     showOlder,
     load,
@@ -143,15 +144,11 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
   const workerErrorId = `${errorPrefix}-worker-error`
   const dateErrorId = `${errorPrefix}-date-error`
 
-  const latestVersions = latestPublishedVersions(versions)
-  const latestByTemplate = new Map(
-    latestVersions.map((version) => [version.templateId, version]),
-  )
   const latestOptions = versions.filter(
-    (version) => latestByTemplate.get(version.templateId) === version,
+    (version) => isLatestPublishedVersion(version, latestByTemplate),
   )
   const olderOptions = versions.filter(
-    (version) => latestByTemplate.get(version.templateId) !== version,
+    (version) => !isLatestPublishedVersion(version, latestByTemplate),
   )
   const selectedVersion = versions.find((version) => version.id === versionId)
   const selectedWorker = workers.find((worker) => worker.id === workerId)
@@ -159,8 +156,7 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
     ? latestByTemplate.get(selectedVersion.templateId)
     : undefined
   const selectedIsOlder = Boolean(
-    selectedVersion && latestForSelection
-      && selectedVersion.version < latestForSelection.version,
+    selectedVersion && !isLatestPublishedVersion(selectedVersion, latestByTemplate),
   )
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -168,10 +164,8 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
     void submitAssignment()
   }
 
-  function renderVersionOption(
-    version: VersionedPublishedAssignment,
-    isLatest: boolean,
-  ) {
+  function renderVersionOption(version: VersionedPublishedAssignment) {
+    const isLatest = isLatestPublishedVersion(version, latestByTemplate)
     const checked = version.id === versionId
     const cardTone = checked
       ? isLatest
@@ -298,7 +292,7 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
                 aria-invalid={validation.version || undefined}
                 className="grid min-w-0 gap-2"
               >
-                {latestOptions.map((version) => renderVersionOption(version, true))}
+                {latestOptions.map((version) => renderVersionOption(version))}
               </div>
               <div className="flex items-start gap-3 rounded-xl border border-solid border-slate-200 bg-slate-50 p-3">
                 <input
@@ -339,7 +333,7 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
                     aria-invalid={validation.version || undefined}
                     className="grid min-w-0 gap-2"
                   >
-                    {olderOptions.map((version) => renderVersionOption(version, false))}
+                    {olderOptions.map((version) => renderVersionOption(version))}
                   </div>
                 </div>
               )}

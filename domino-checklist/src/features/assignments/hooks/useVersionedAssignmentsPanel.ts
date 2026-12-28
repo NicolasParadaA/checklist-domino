@@ -8,7 +8,8 @@ import type {
   VersionedPublishedAssignment,
 } from '../api/versionedAssignmentsClient'
 import {
-  latestPublishedVersions,
+  classifyPublishedVersions,
+  reconcileVersionSelection,
   validateVersionedAssignmentChoice,
   visiblePublishedVersions,
   type VersionedAssignmentFieldErrors,
@@ -144,24 +145,27 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
             })
         return
       }
+      const versions = published.data
+      const workers = available.data
+      // Precompute outside the updater so the updater stays pure; the key is
+      // adopted only when reconciliation clears a hidden selection.
+      const nextCreationKey = newCreationKey()
       setState((previous) => {
         if (previous.source !== source) return previous
-        const versions = published.data
-        const workers = available.data
-        const visible = visiblePublishedVersions(versions, previous.showOlder)
-        const selectedIsVisible = visible.some((entry) => entry.id === previous.versionId)
-        const selectedIsPublished = versions.some((entry) => entry.id === previous.versionId)
-        const hidingRemovedSelection = previous.versionId !== ''
-          && !selectedIsVisible && selectedIsPublished
+        const reconciled = reconcileVersionSelection(
+          versions,
+          previous.showOlder,
+          previous.versionId,
+        )
         return {
           ...previous,
           load: 'ready',
           loadFailure: null,
           versions,
           workers,
-          versionId: selectedIsVisible ? previous.versionId : '',
-          creationKey: hidingRemovedSelection
-            ? newCreationKey()
+          versionId: reconciled.versionId,
+          creationKey: reconciled.rotateCreationKey
+            ? nextCreationKey
             : previous.creationKey,
           workerId: workers.some((entry) => entry.id === previous.workerId)
             ? previous.workerId
@@ -216,23 +220,25 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
 
   function changeShowOlder(value: boolean) {
     const snapshot = state.source === activeSource ? state : initialState(activeSource)
-    const latest = latestPublishedVersions(snapshot.versions)
-    const clearingHiddenSelection = !value && snapshot.versionId !== ''
-      && !latest.some((entry) => entry.id === snapshot.versionId)
-    const nextCreationKey = clearingHiddenSelection ? newCreationKey() : null
+    // Decide and allocate the replacement key before scheduling the updater.
+    const nextCreationKey = !value && reconcileVersionSelection(
+      snapshot.versions,
+      false,
+      snapshot.versionId,
+    ).rotateCreationKey
+      ? newCreationKey()
+      : null
     setState((previous) => {
       if (previous.source !== activeSource || previous.load !== 'ready'
         || previous.submitting || previous.showOlder === value) return previous
       if (value) return { ...previous, showOlder: true }
-      const visible = visiblePublishedVersions(previous.versions, false)
-      const hidesSelection = previous.versionId !== ''
-        && !visible.some((entry) => entry.id === previous.versionId)
-      if (!hidesSelection) return { ...previous, showOlder: false }
+      const reconciled = reconcileVersionSelection(previous.versions, false, previous.versionId)
+      if (!reconciled.rotateCreationKey) return { ...previous, showOlder: false }
       return {
         ...previous,
         showOlder: false,
-        versionId: '',
-        creationKey: nextCreationKey ?? newCreationKey(),
+        versionId: reconciled.versionId,
+        creationKey: nextCreationKey ?? previous.creationKey,
         validation: { ...previous.validation, version: false },
         notice: previous.recovery === 'none' ? null : previous.notice,
       }
@@ -382,8 +388,10 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
         })
   }
 
+  const classification = classifyPublishedVersions(current.versions)
   return {
     versions: visiblePublishedVersions(current.versions, current.showOlder),
+    latestByTemplate: classification.latestByTemplate,
     workers: current.workers,
     showOlder: current.showOlder,
     load: current.load,
