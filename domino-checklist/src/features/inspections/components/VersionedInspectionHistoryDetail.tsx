@@ -10,6 +10,7 @@ import type {
 import { useVersionedInspectionHistoryDetail } from '../hooks/useVersionedInspectionHistoryDetail'
 import { formatSantiagoDateTime } from '../model/historyCalendar'
 import { INSPECTION_HISTORY_PATH } from '../model/inspectionHistoryNavigation'
+import { ReadOnlyAnswerList } from './ReadOnlyAnswerList'
 import { VersionedInspectionResult } from './VersionedInspectionResult'
 
 const HIDDEN_MESSAGE = 'No se pudo mostrar la inspección.'
@@ -18,44 +19,20 @@ const ADMIN_READ_ONLY_LABEL = 'Solo lectura · Admin'
 
 function LegacyPositionalAnswers({ attempt }: { attempt: VersionedInspectionHistoryAttemptV1 }) {
   return (
-    <ol className="m-0 grid list-none gap-4 p-0">
-      {attempt.items.map((item, index) => {
+    <ReadOnlyAnswerList
+      answers={attempt.items.map((item, index) => {
         const answer = attempt.answers[index]
         const conforme = answer.result === 'conforme'
-        const resultLabel = conforme ? 'Conforme' : 'No conforme'
-        return (
-          <li
-            key={index}
-            className="min-w-0 rounded-xl border border-solid border-slate-200 bg-white p-4 shadow-sm"
-          >
-            <span className="sr-only">{`${item}: ${resultLabel}`}</span>
-            <div aria-hidden="true" className="grid gap-3">
-              <p className="m-0 text-base font-semibold text-slate-900 wrap-anywhere">{item}</p>
-              <p
-                className={`m-0 flex min-h-11 min-w-0 items-center gap-3 rounded-lg border border-solid px-3 py-2 text-sm font-medium ${
-                  conforme
-                    ? 'border-green-700 bg-green-50 text-green-950'
-                    : 'border-red-700 bg-red-50 text-red-950'
-                }`}
-              >
-                <span className="grid size-4 shrink-0 place-items-center rounded-full border-2 border-current">
-                  <span className="size-2 rounded-full bg-current" />
-                </span>
-                <span className="min-w-0 wrap-anywhere">{resultLabel}</span>
-              </p>
-            </div>
-            {answer.observation && (
-              <div className="mt-3 grid gap-1">
-                <p className="m-0 text-xs font-semibold text-slate-500">Observación registrada</p>
-                <p className="m-0 rounded-lg border border-solid border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 wrap-anywhere">
-                  {answer.observation}
-                </p>
-              </div>
-            )}
-          </li>
-        )
+        return {
+          key: index,
+          prompt: item,
+          label: conforme ? 'Conforme' : 'No conforme',
+          observation: answer.observation,
+          variant: 'positional' as const,
+          conforme,
+        }
       })}
-    </ol>
+    />
   )
 }
 
