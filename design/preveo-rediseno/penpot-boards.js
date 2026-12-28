@@ -168,12 +168,10 @@ function rail(b, selected, height) {
     text(b, label, 58, top, 14, '#E2E8F0', '600')
   }
 }
-function shellHeader(b, opts = {}) {
-  text(b, 'Hola, equipo', opts.x ?? 288, 30, 30, C.ink, '700')
-  text(b, 'Tu prevención, simple y bajo control.', opts.x ?? 288, 73, 16, C.muted)
-  if (!opts.hideMeta) {
-    pill(b, 'Sesión de administrador', 1228, 44, '#E2E8F0', C.muted, { size: 12, h: 28, weight: '600' })
-  }
+function shellHeader(b) {
+  text(b, 'Hola, equipo', 288, 30, 30, C.ink, '700')
+  text(b, 'Tu prevención, simple y bajo control.', 288, 73, 16, C.muted)
+  pill(b, 'Sesión de administrador', 1228, 44, '#E2E8F0', C.muted, { size: 12, h: 28, weight: '600' })
 }
 function sectionTitle(b, number, title, x, y) {
   numberBadge(b, number, x, y - 2)
@@ -313,6 +311,26 @@ icon(b2, 'info', 1092, 964, 16, C.primary)
 text(b2, 'Podrás publicar cuando esté guardado y sin cambios.', 1116, 961, 11, C.ink, '600')
 text(b2, 'Se publicará la versión guardada.', 1116, 978, 11, C.muted)
 
+// Catálogo compartido por los tableros de asignaciones (03 y 04): cada checklist
+// con su versión publicada más reciente y sus versiones publicadas anteriores.
+const checklistCatalog = [
+  { title: 'Orden y limpieza', area: 'Instalaciones', latest: 'v3', older: ['v2', 'v1'] },
+  { title: 'Revisión de vehículos', area: 'Vehículos', latest: 'v4', older: [] },
+  { title: 'Checklist de apertura', area: 'Prevención', latest: 'v2', older: [] },
+]
+const latestPublished = checklistCatalog.map(({ title, area, latest }) => ({
+  title,
+  meta: `${area} · ${latest}`,
+}))
+const olderPublished = checklistCatalog.flatMap(entry => entry.older.map(version => ({
+  title: entry.title,
+  meta: `${entry.area} · ${version}`,
+  version,
+  latest: entry.latest,
+})))
+const selectedLatest = latestPublished[0]
+const selectedOlder = olderPublished[0]
+
 // 03 · Asignaciones · Escritorio (últimas versiones)
 const b3 = board('03 · Asignaciones · Escritorio (últimas)', 2960, 0, 1440, 1000)
 rail(b3, 'Asignaciones', 1000)
@@ -324,12 +342,8 @@ text(b3, 'Elige la checklist publicada, el trabajador y la fecha de vencimiento.
 box(b3, 'Selector de checklist', 288, 262, 704, 430, C.white, 16, C.border)
 sectionTitle(b3, 1, 'Checklist a asignar', 312, 286)
 text(b3, 'Se muestra solo la última versión publicada de cada checklist.', 312, 326, 13, C.muted)
-const latestOptions = [
-  ['Orden y limpieza', 'Instalaciones · v3', true],
-  ['Revisión de vehículos', 'Vehículos · v4', false],
-  ['Checklist de apertura', 'Prevención · v2', false],
-]
-for (const [i, [title, meta, selected]] of latestOptions.entries()) {
+for (const [i, { title, meta }] of latestPublished.entries()) {
+  const selected = i === 0
   const y = 358 + i * 74
   box(b3, `Opción ${title}`, 312, y, 656, 64, selected ? C.bluePale : C.white, 12, selected ? C.primary : C.inputBorder, selected ? 2 : 1)
   radio(b3, 330, y + 23, selected)
@@ -355,8 +369,8 @@ box(b3, 'Resumen de asignación', 1016, 262, 392, 446, C.white, 16, C.border)
 text(b3, 'Resumen de la asignación', 1040, 286, 18, C.ink, '600')
 hline(b3, 1040, 324, 344)
 text(b3, 'CHECKLIST', 1040, 344, 11, C.subtle, '600')
-text(b3, 'Orden y limpieza', 1040, 364, 16, C.ink, '600')
-text(b3, 'Instalaciones · v3 · Última publicada', 1040, 388, 13, C.muted)
+text(b3, selectedLatest.title, 1040, 364, 16, C.ink, '600')
+text(b3, `${selectedLatest.meta} · Última publicada`, 1040, 388, 13, C.muted)
 text(b3, 'TRABAJADOR', 1040, 424, 11, C.subtle, '600')
 text(b3, 'camila.torres@dominos.cl', 1040, 444, 14, C.ink, '600')
 text(b3, 'VENCE EL', 1040, 482, 11, C.subtle, '600')
@@ -372,21 +386,17 @@ text(b3, 'Vuelve a consultar las listas autoritativas sin reenviar asignaciones.
 text(b3, 'Si no se puede confirmar el envío, no se reenviará automáticamente.', 1016, 810, 12, C.subtle)
 
 // 04 · Asignaciones · Ver versiones antiguas
-const b4 = board('04 · Asignaciones · Ver versiones antiguas', 4440, 0, 1440, 1150)
-rail(b4, 'Asignaciones', 1150)
+const b4 = board('04 · Asignaciones · Ver versiones antiguas', 4440, 0, 1440, 1220)
+rail(b4, 'Asignaciones', 1220)
 shellHeader(b4)
 box(b4, 'Cabecera de asignaciones', 288, 132, 1120, 106, C.white, 16, C.border)
 text(b4, 'Asignar checklist versionada', 312, 156, 24, C.ink, '700')
 text(b4, 'Elige la checklist publicada, el trabajador y la fecha de vencimiento.', 312, 196, 14, C.muted)
-box(b4, 'Selector de checklist', 288, 262, 704, 566, C.white, 16, C.border)
+box(b4, 'Selector de checklist', 288, 262, 704, 636, C.white, 16, C.border)
 sectionTitle(b4, 1, 'Checklist a asignar', 312, 286)
 text(b4, 'Se muestran todas las versiones publicadas porque activaste «Ver versiones antiguas».', 312, 326, 13, C.muted)
 text(b4, 'ÚLTIMA VERSIÓN PUBLICADA', 312, 356, 11, C.subtle, '600')
-const latestExpanded = [
-  ['Orden y limpieza', 'Instalaciones · v3'],
-  ['Revisión de vehículos', 'Vehículos · v4'],
-]
-for (const [i, [title, meta]] of latestExpanded.entries()) {
+for (const [i, { title, meta }] of latestPublished.entries()) {
   const y = 374 + i * 70
   box(b4, `Última opción ${title}`, 312, y, 656, 62, C.white, 12, C.inputBorder)
   radio(b4, 330, y + 22, false)
@@ -394,17 +404,14 @@ for (const [i, [title, meta]] of latestExpanded.entries()) {
   text(b4, meta, 364, y + 33, 13, C.muted)
   pill(b4, 'Última publicada', 818, y + 18, C.greenBg, C.green, { size: 11, h: 24 })
 }
-box(b4, 'Filtro de versiones antiguas', 312, 524, 656, 78, C.bluePale, 12, C.blueBorder)
-checkbox(b4, 328, 546, true)
-text(b4, 'Ver versiones antiguas', 358, 538, 14, C.ink, '600')
-text(b4, 'Mostrando versiones anteriores publicadas.', 358, 562, 12, C.muted)
-text(b4, 'VERSIONES ANTIGUAS', 312, 628, 11, C.amber, '600')
-const oldOptions = [
-  ['Orden y limpieza', 'Instalaciones · v2', true],
-  ['Orden y limpieza', 'Instalaciones · v1', false],
-]
-for (const [i, [title, meta, selected]] of oldOptions.entries()) {
-  const y = 648 + i * 78
+box(b4, 'Filtro de versiones antiguas', 312, 594, 656, 78, C.bluePale, 12, C.blueBorder)
+checkbox(b4, 328, 616, true)
+text(b4, 'Ver versiones antiguas', 358, 608, 14, C.ink, '600')
+text(b4, 'Mostrando versiones anteriores publicadas.', 358, 632, 12, C.muted)
+text(b4, 'VERSIONES ANTIGUAS', 312, 698, 11, C.amber, '600')
+for (const [i, { title, meta }] of olderPublished.entries()) {
+  const selected = i === 0
+  const y = 718 + i * 78
   box(b4, `Versión antigua ${title} ${meta}`, 312, y, 656, 68, selected ? C.amberPale : C.white, 12, selected ? '#F59E0B' : C.inputBorder, selected ? 2 : 1)
   radio(b4, 330, y + 25, selected)
   text(b4, title, 364, y + 13, 15, C.ink, '600')
@@ -412,26 +419,26 @@ for (const [i, [title, meta, selected]] of oldOptions.entries()) {
   pill(b4, 'Versión antigua', 822, y + 21, C.amberBg, C.amber, { size: 11, h: 24 })
 }
 // left trabajador card
-box(b4, 'Trabajador y vencimiento', 288, 852, 704, 242, C.white, 16, C.border)
-sectionTitle(b4, 2, 'Trabajador y vencimiento', 312, 876)
-text(b4, 'Trabajador *', 312, 922, 13, C.ink, '600')
-inputField(b4, 312, 944, 376, 'camila.torres@dominos.cl', { chevron: true, name: 'Trabajador' })
-text(b4, 'Fecha de vencimiento *', 712, 922, 13, C.ink, '600')
-inputField(b4, 712, 944, 256, '2027-01-05', { leftIcon: 'calendar', name: 'Vencimiento' })
-text(b4, 'Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.', 312, 1012, 12, C.subtle)
-text(b4, 'Solo se asignan versiones publicadas con respuestas configurables.', 312, 1042, 12, C.subtle)
+box(b4, 'Trabajador y vencimiento', 288, 922, 704, 242, C.white, 16, C.border)
+sectionTitle(b4, 2, 'Trabajador y vencimiento', 312, 946)
+text(b4, 'Trabajador *', 312, 992, 13, C.ink, '600')
+inputField(b4, 312, 1014, 376, 'camila.torres@dominos.cl', { chevron: true, name: 'Trabajador' })
+text(b4, 'Fecha de vencimiento *', 712, 992, 13, C.ink, '600')
+inputField(b4, 712, 1014, 256, '2027-01-05', { leftIcon: 'calendar', name: 'Vencimiento' })
+text(b4, 'Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.', 312, 1082, 12, C.subtle)
+text(b4, 'Solo se asignan versiones publicadas con respuestas configurables.', 312, 1112, 12, C.subtle)
 // right summary
 box(b4, 'Resumen de asignación', 1016, 262, 392, 566, C.white, 16, C.border)
 text(b4, 'Resumen de la asignación', 1040, 286, 18, C.ink, '600')
 hline(b4, 1040, 324, 344)
 text(b4, 'CHECKLIST', 1040, 344, 11, C.subtle, '600')
-text(b4, 'Orden y limpieza', 1040, 364, 16, C.ink, '600')
-pill(b4, 'Versión antigua · v2', 1040, 392, C.amberBg, C.amber, { size: 11, h: 24 })
-text(b4, 'Instalaciones · v2', 1040, 426, 13, C.muted)
+text(b4, selectedOlder.title, 1040, 364, 16, C.ink, '600')
+pill(b4, `Versión antigua · ${selectedOlder.version}`, 1040, 392, C.amberBg, C.amber, { size: 11, h: 24 })
+text(b4, selectedOlder.meta, 1040, 426, 13, C.muted)
 box(b4, 'Aviso de versión antigua', 1040, 456, 344, 62, C.amberPale, 10, C.amberBorder)
 icon(b4, 'warn', 1052, 474, 17, C.amber)
 text(b4, 'Asignarás una versión antigua.', 1078, 466, 12, C.amber, '600')
-text(b4, 'La última publicada de esta checklist es v3.', 1078, 486, 12, C.amber)
+text(b4, `La última publicada de esta checklist es ${selectedOlder.latest}.`, 1078, 486, 12, C.amber)
 text(b4, 'TRABAJADOR', 1040, 544, 11, C.subtle, '600')
 text(b4, 'camila.torres@dominos.cl', 1040, 564, 14, C.ink, '600')
 text(b4, 'VENCE EL', 1040, 602, 11, C.subtle, '600')
@@ -445,11 +452,12 @@ text(b4, 'Versión antigua seleccionada explícitamente.', 1040, 790, 11, C.ambe
 button(b4, 'Actualizar opciones', 1016, 852, 392, { tone: 'outlined' })
 text(b4, 'Vuelve a consultar las listas autoritativas sin reenviar asignaciones.', 1016, 910, 12, C.subtle)
 text(b4, 'Si no se puede confirmar el envío, no se reenviará automáticamente.', 1016, 930, 12, C.subtle)
-box(b4, 'Nota de alcance', 1016, 970, 392, 94, C.soft, 12, C.line)
+box(b4, 'Nota de alcance', 1016, 970, 392, 112, C.soft, 12, C.line)
 icon(b4, 'info', 1032, 986, 18, C.muted)
-text(b4, 'Solo versiones v2 publicadas', 1060, 986, 13, C.ink, '600')
-text(b4, 'Las versiones v1 se conservan solo para consulta histórica.', 1060, 1010, 12, C.muted)
-text(b4, 'Desmarca la casilla para volver a la vista de últimas versiones.', 1060, 1034, 12, C.subtle)
+text(b4, 'Solo versiones publicadas con Esquema v2', 1060, 986, 13, C.ink, '600')
+text(b4, 'La versión de checklist (vN) es independiente', 1060, 1010, 12, C.muted)
+text(b4, 'del Esquema v2 del snapshot.', 1060, 1028, 12, C.muted)
+text(b4, 'Desmarca la casilla para volver a la vista de últimas versiones.', 1060, 1052, 12, C.subtle)
 
 // 05 · Historial · Detalle admin · Escritorio
 const b5 = board('05 · Historial · Detalle admin · Escritorio', 5920, 0, 1440, 1120)
