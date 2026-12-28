@@ -157,7 +157,12 @@ lista cuando corresponde.
 El detalle es de solo lectura y consulta únicamente el intento exacto de la URL, sin
 usar la lista como respaldo ni modificar intentos guardados. Muestra el título, área,
 número de intento, versión, trabajador y hora, además de las preguntas, respuestas y
-observaciones originales. El
+observaciones originales. Su presentación replica la jerarquía visual del checklist
+del trabajador en modo solo lectura: encabezado centrado, insignia **Solo lectura ·
+Admin**, banner de envío, tarjetas de pregunta con la opción registrada y la
+observación guardada, y tarjeta de auditoría con veredicto. No reconstruye opciones
+candidatas ausentes del snapshot ni recalcula valores; las versiones v1 conservan sus
+respuestas posicionales con el mismo lenguaje de tarjetas. El
 enlace **Volver al historial** lleva a `/inspecciones` con la misma búsqueda.
 
 La ruta de detalle solo se monta para un administrador con el servicio de historial
@@ -211,9 +216,17 @@ aplicación construida para producción usa `createDeployedAppServices`, que act
 explícitamente ambas opciones; no hay variable de entorno ni activación automática.
 Sin esas opciones, las rutas siguen usando los contratos v1. Con la administración v2
 activa, `/checklists` descubre el esquema de cada versión y publica solo borradores v2
-con su revisión esperada; `/asignaciones` ofrece únicamente versiones v2 publicadas.
-Las versiones v1 se muestran como solo lectura en el panel v2 y no se publican ni
-asignan por esa vía.
+con su revisión esperada. El botón **+ Nueva plantilla** abre la ruta dedicada
+`/checklists/nueva`, con una pantalla semántica de creación (datos generales,
+respuestas predeterminadas, preguntas, auditoría, resumen y publicación); los
+borradores existentes se siguen editando desde el panel y la navegación **Checklists**
+permanece activa en la subruta. `/asignaciones` ofrece únicamente versiones v2
+publicadas y, por defecto, solo la última versión publicada de cada plantilla (por
+`templateId` y versión numérica máxima, no por título). La casilla **Ver versiones
+antiguas** revela explícitamente las versiones anteriores; si al ocultarlas se quita
+una versión seleccionada, se limpia la selección y se renueva la clave de intención.
+La versión antigua elegida se marca en el resumen y en un aviso ámbar. Las versiones v1
+se muestran como solo lectura en el panel v2 y no se publican ni asignan por esa vía.
 
 ### Reintentar una asignación v2
 
