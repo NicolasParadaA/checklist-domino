@@ -3,9 +3,14 @@ import { createAuthClient, type AuthClient } from '../../features/auth'
 import {
   createInspectionHistoryClient,
   createInspectionsClient,
+  createVersionedInspectionHistoryClient,
+  createVersionedInspectionsClient,
   type InspectionHistoryClient,
   type InspectionHistoryDetailClient,
   type InspectionsClient,
+  type VersionedInspectionHistoryClient,
+  type VersionedInspectionHistoryDetailClient,
+  type VersionedInspectionsClient,
 } from '../../features/inspections'
 import { createTemplatesClient, type TemplatesClient } from '../../features/templates'
 import type { SupabaseConfig } from '../../shared/config/supabaseConfig'
@@ -20,6 +25,15 @@ export type AppServices = {
   readonly assignments?: AssignmentsClient
   readonly inspections?: InspectionsClient
   readonly inspectionHistory?: InspectionHistoryClient & InspectionHistoryDetailClient
+  readonly versionedInspections?: {
+    readonly worker: VersionedInspectionsClient
+    readonly history: VersionedInspectionHistoryClient & VersionedInspectionHistoryDetailClient
+  }
+}
+
+type AppServicesOptions = {
+  /** Explicitly select adapters for a compatible backend; never detected by probing. */
+  readonly versionedInspections?: boolean
 }
 
 export type CreateAppServices = (config: SupabaseConfig) => AppServices
@@ -31,6 +45,7 @@ export type CreateAppServices = (config: SupabaseConfig) => AppServices
 export function createAppServices(
   config: SupabaseConfig,
   createClient?: SupabaseClientFactory,
+  options: AppServicesOptions = {},
 ): AppServices {
   const client = createSupabaseClient(config, createClient)
   return {
@@ -39,5 +54,11 @@ export function createAppServices(
     assignments: createAssignmentsClient(client),
     inspections: createInspectionsClient(client),
     inspectionHistory: createInspectionHistoryClient(client),
+    ...(options.versionedInspections === true ? {
+      versionedInspections: {
+        worker: createVersionedInspectionsClient(client),
+        history: createVersionedInspectionHistoryClient(client),
+      },
+    } : {}),
   }
 }

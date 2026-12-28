@@ -77,6 +77,8 @@ describe('createAppServices', () => {
     expect(services.assignments).toBeDefined()
     expect(services.inspections).toBeDefined()
     expect(services.inspectionHistory).toBeDefined()
+    expect(services.versionedInspections).toBeUndefined()
+    expect(backend.state.calls.rpc).toEqual([])
 
     await expect(services.auth.signIn('admin@example.test', 'secret')).resolves.toEqual({ ok: true })
     await expect(services.inspectionHistory?.list()).resolves.toEqual({ ok: true, data: [] })
@@ -91,5 +93,25 @@ describe('createAppServices', () => {
       name: 'checklist_inspection_history',
       args: { p_area: null, p_from: null, p_to: null, p_worker_id: null },
     }])
+  })
+
+  it('only composes the versioned inspection adapters on explicit opt-in without probing', async () => {
+    const backend = createBackend()
+    const factory = vi.fn(() => backend.client as unknown as SupabaseClient)
+    const services = createAppServices(config, factory, { versionedInspections: true })
+
+    expect(factory).toHaveBeenCalledExactlyOnceWith(config.url, config.publishableKey)
+    expect(backend.state.calls).toEqual({ signIn: [], signOut: 0, rpc: [], from: [] })
+    expect(services.inspections).toBeDefined()
+    expect(services.inspectionHistory).toBeDefined()
+    expect(services.versionedInspections).toBeDefined()
+
+    await expect(services.versionedInspections?.worker.listPending()).resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedInspections?.history.list()).resolves.toEqual({ ok: true, data: [] })
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(backend.state.calls.rpc).toEqual([
+      { name: 'checklist_inspection_v2_pending', args: undefined },
+      { name: 'checklist_inspection_history_v2', args: { p_area: null, p_from: null, p_to: null, p_worker_id: null } },
+    ])
   })
 })
