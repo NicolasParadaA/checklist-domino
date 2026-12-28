@@ -40,20 +40,44 @@ create policy "Administrators read template versions"
   on public.checklist_template_versions for select to authenticated
   using (public.checklist_template_version_scope_allows(template_id));
 
--- A worker reads only their own assignments while profile, role and assignment
--- all stay in the same data scope.
+-- Private boolean helper lets assignment RLS verify ownership, worker profile
+-- scope and the pinned template scope through one assignment id only. Other
+-- ids (missing, foreign or cross-scope) all return false without raising.
+create function public.checklist_assignment_scope_allows(p_assignment_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.checklist_assignments a
+    join public.app_profiles p
+      on p.user_id = a.worker_id
+     and p.user_id = auth.uid()
+     and p.role = 'worker'
+     and p.data_scope = a.data_scope
+    join public.checklist_template_versions v
+      on v.id = a.template_version_id
+    join public.checklist_templates t
+      on t.id = v.template_id
+     and t.data_scope = a.data_scope
+    where a.id = p_assignment_id
+      and a.worker_id = auth.uid()
+  );
+$$;
+revoke all on function public.checklist_assignment_scope_allows(uuid)
+  from public, anon, authenticated;
+grant execute on function public.checklist_assignment_scope_allows(uuid)
+  to authenticated;
+
+-- A worker reads only their own assignments while profile, role, assignment
+-- scope and pinned template scope all match.
 drop policy "Workers read their own assignments" on public.checklist_assignments;
 create policy "Workers read their own assignments"
   on public.checklist_assignments for select to authenticated
-  using (
-    worker_id = (select auth.uid())
-    and exists (
-      select 1 from public.app_profiles p
-      where p.user_id = (select auth.uid())
-        and p.role = 'worker'
-        and p.data_scope = checklist_assignments.data_scope
-    )
-  );
+  using (public.checklist_assignment_scope_allows(id));
 
 -- Legacy v1 template draft save: derive scope from the caller profile, create
 -- new templates in that scope and keep other-scope templates invisible.

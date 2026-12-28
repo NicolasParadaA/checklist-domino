@@ -516,8 +516,19 @@ begin
   if not exists (select 1 from public.checklist_assignments a where a.id = demo_assign_v1)
     or not exists (select 1 from public.checklist_assignments a where a.id = demo_assign_v2)
     or exists (select 1 from public.checklist_assignments a
-      where a.id in (legacy_assignment, real_assign_v1, real_assign_v2, fixture_scope)) then
+      where a.id in (legacy_assignment, real_assign_v1, real_assign_v2, fixture_scope, fixture_template)) then
     raise exception 'Demo worker assignment RLS visibility incorrect';
+  end if;
+  if not public.checklist_assignment_scope_allows(demo_assign_v1)
+    or not public.checklist_assignment_scope_allows(demo_assign_v2)
+    or public.checklist_assignment_scope_allows(fixture_scope)
+    or public.checklist_assignment_scope_allows(fixture_template)
+    or public.checklist_assignment_scope_allows(legacy_assignment)
+    or public.checklist_assignment_scope_allows(real_assign_v1)
+    or public.checklist_assignment_scope_allows(real_assign_v2)
+    or public.checklist_assignment_scope_allows('ffffffff-ffff-4fff-8fff-ffffffffffff'::uuid)
+  then
+    raise exception 'Assignment scope helper leaked or rejected assignments';
   end if;
   if not exists (select 1 from public.checklist_inspection_pending() p where p.id = demo_assign_v1)
     or exists (select 1 from public.checklist_inspection_pending() p
@@ -755,6 +766,24 @@ begin
       raise exception 'Unexpected grants for %', function_signature;
     end if;
   end loop;
+  if not exists (
+    select 1 from pg_proc p
+    where p.oid = to_regprocedure('public.checklist_assignment_scope_allows(uuid)')
+      and p.prosecdef
+      and p.provolatile = 's'
+      and p.pronargs = 1
+      and p.proargnames = array['p_assignment_id']
+      and coalesce(array_length(p.proconfig, 1), 0) = 1
+      and replace(replace(p.proconfig[1], 'search_path=', ''), '"', '') = ''
+  ) then
+    raise exception 'Assignment scope helper boundary incorrect';
+  end if;
+  if has_function_privilege('anon', 'public.checklist_assignment_scope_allows(uuid)', 'EXECUTE')
+    or not has_function_privilege('authenticated', 'public.checklist_assignment_scope_allows(uuid)', 'EXECUTE')
+    or has_function_privilege('anon', 'public.checklist_template_version_scope_allows(uuid)', 'EXECUTE')
+    or not has_function_privilege('authenticated', 'public.checklist_template_version_scope_allows(uuid)', 'EXECUTE') then
+    raise exception 'Scoped RLS helper grants incorrect';
+  end if;
   if exists (
     select 1 from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
