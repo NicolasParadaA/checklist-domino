@@ -1,8 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import type { AssignmentsClient } from '../features/assignments'
+import type {
+  AssignmentsClient,
+  VersionedAssignmentWorker,
+  VersionedAssignmentsClient,
+  VersionedPublishedAssignment,
+} from '../features/assignments'
 import type { ActiveSessionState } from '../features/auth'
 import type {
   InspectionHistoryAttempt,
@@ -19,7 +24,13 @@ import type {
   VersionedPendingAssignment,
   VersionedStoredAnswer,
 } from '../features/inspections'
-import type { TemplatesClient } from '../features/templates'
+import type {
+  TemplatesClient,
+  VersionedAnswerDefinition,
+  VersionedTemplateMetadata,
+  VersionedTemplateVersion,
+  VersionedTemplatesClient,
+} from '../features/templates'
 import { createFakeAuthClient } from '../test/fakeAuthClient'
 import { AppRoutes } from './AppRoutes'
 import type { AppServices } from './services/appServices'
@@ -48,6 +59,12 @@ const v2TemplateVersionId = '77777777-7777-4777-8777-777777777777'
 const questionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const optionId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
 const submittedAt = '2026-07-10T16:00:00Z'
+const versionedTemplateId = '12121212-1212-4121-8121-121212121212'
+const versionedTemplateVersionId = '23232323-2323-4232-8232-232323232323'
+const versionedTemplateRevisionId = '34343434-3434-4343-8343-343434343434'
+const versionedPublishedAt = '2026-12-09T10:00:00Z'
+const versionedAssignmentVersionId = '56565656-5656-4565-8565-565656565656'
+const versionedCreatedAssignmentId = '67676767-6767-4676-8676-676767676767'
 
 const legacyHistoryAttempt: InspectionHistoryAttempt = {
   workerId,
@@ -152,7 +169,64 @@ const submittedV1: OpenedInspection = {
   submittedAt,
 }
 
-function createServices({ versioned = false }: { versioned?: boolean } = {}) {
+const versionedDefinition: VersionedAnswerDefinition = {
+  default_options: [
+    { id: optionId, label: 'Conforme', outcome: 'favorable', credit: 'full' },
+  ],
+  questions: [
+    { id: questionId, prompt: 'Extintor', weight: 10 },
+  ],
+  audit: { enabled: true, passing_percent: 80 },
+}
+
+const versionedDraftMetadata: VersionedTemplateMetadata = {
+  id: versionedTemplateVersionId,
+  templateId: versionedTemplateId,
+  version: 2,
+  title: 'Montacargas configurable',
+  area: 'vehicles',
+  publishedAt: null,
+  answerSchema: 2,
+  draftRevision: versionedTemplateRevisionId,
+}
+
+const versionedDraftVersion: VersionedTemplateVersion = {
+  id: versionedTemplateVersionId,
+  templateId: versionedTemplateId,
+  version: 2,
+  title: 'Montacargas configurable',
+  area: 'vehicles',
+  items: ['Extintor'],
+  publishedAt: null,
+  draftRevision: versionedTemplateRevisionId,
+  definition: versionedDefinition,
+}
+
+const versionedPublishedVersion: VersionedTemplateVersion = {
+  ...versionedDraftVersion,
+  publishedAt: versionedPublishedAt,
+  draftRevision: null,
+}
+
+const versionedPublishedAssignment: VersionedPublishedAssignment = {
+  id: versionedAssignmentVersionId,
+  templateId: versionedTemplateId,
+  version: 2,
+  title: 'Montacargas configurable',
+  area: 'vehicles',
+  publishedAt: versionedPublishedAt,
+  answerSchema: 2,
+}
+
+const versionedAssignmentWorker: VersionedAssignmentWorker = {
+  id: workerId,
+  email: 'ana@example.test',
+}
+
+function createServices({
+  versioned = false,
+  versionedAdministration = false,
+}: { versioned?: boolean; versionedAdministration?: boolean } = {}) {
   const templatesList = vi.fn<TemplatesClient['list']>(async () => ({ ok: true, data: [] }))
   const templatesSaveDraft = vi.fn<TemplatesClient['saveDraft']>()
   const templatesPublish = vi.fn<TemplatesClient['publish']>()
@@ -196,6 +270,19 @@ function createServices({ versioned = false }: { versioned?: boolean } = {}) {
   const versionedWorkerSubmit = vi.fn<VersionedInspectionsClient['submit']>(
     async () => ({ ok: false, reason: 'unconfirmed' }),
   )
+  const versionedTemplatesList = vi.fn<VersionedTemplatesClient['list']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const versionedTemplatesRead = vi.fn<VersionedTemplatesClient['read']>()
+  const versionedTemplatesSaveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+  const versionedTemplatesPublish = vi.fn<VersionedTemplatesClient['publish']>()
+  const versionedAssignmentsListPublished = vi.fn<VersionedAssignmentsClient['listPublished']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const versionedAssignmentsListWorkers = vi.fn<VersionedAssignmentsClient['listWorkers']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const versionedAssignmentsCreate = vi.fn<VersionedAssignmentsClient['create']>()
   const services: AppServices = {
     auth: createFakeAuthClient(),
     templates: {
@@ -228,6 +315,21 @@ function createServices({ versioned = false }: { versioned?: boolean } = {}) {
         },
       },
     } : {}),
+    ...(versionedAdministration ? {
+      versionedAdministration: {
+        templates: {
+          list: versionedTemplatesList,
+          read: versionedTemplatesRead,
+          saveDraft: versionedTemplatesSaveDraft,
+          publish: versionedTemplatesPublish,
+        },
+        assignments: {
+          listPublished: versionedAssignmentsListPublished,
+          listWorkers: versionedAssignmentsListWorkers,
+          create: versionedAssignmentsCreate,
+        },
+      },
+    } : {}),
   }
   return {
     services,
@@ -248,6 +350,13 @@ function createServices({ versioned = false }: { versioned?: boolean } = {}) {
     versionedWorkerListPending,
     versionedWorkerOpen,
     versionedWorkerSubmit,
+    versionedTemplatesList,
+    versionedTemplatesRead,
+    versionedTemplatesSaveDraft,
+    versionedTemplatesPublish,
+    versionedAssignmentsListPublished,
+    versionedAssignmentsListWorkers,
+    versionedAssignmentsCreate,
   }
 }
 
@@ -514,6 +623,238 @@ describe('AppRoutes adapter composition', () => {
     expect(fakes.historyList).not.toHaveBeenCalled()
     expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
     expect(fakes.versionedWorkerListPending).not.toHaveBeenCalled()
+  })
+
+  it('keeps default administrator checklists and assignments on v1 with no versioned administration calls', async () => {
+    const fakes = createServices()
+    const checklists = renderRoutes(fakes.services, adminState, '/checklists')
+
+    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    await waitFor(() => expect(fakes.templatesList).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()
+    checklists.unmount()
+
+    renderRoutes(fakes.services, adminState, '/asignaciones')
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
+      expect(fakes.assignmentsListWorkers).toHaveBeenCalledTimes(1)
+    })
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' }))
+      .not.toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()
+    expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
+  })
+
+  it('wires opt-in administrator checklists exclusively to versioned publication clients', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    fakes.versionedTemplatesList.mockResolvedValue({
+      ok: true,
+      data: [versionedDraftMetadata],
+    })
+    fakes.versionedTemplatesRead.mockResolvedValue({
+      ok: true,
+      data: versionedDraftVersion,
+    })
+    fakes.versionedTemplatesPublish.mockResolvedValue({
+      ok: true,
+      data: versionedPublishedVersion,
+    })
+    renderRoutes(fakes.services, adminState, '/checklists')
+    const user = userEvent.setup({ delay: null })
+
+    expect(await screen.findByRole('heading', { name: 'Plantillas versionadas' }))
+      .toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Editar borrador' })).toBeEnabled()
+    expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Editar borrador' }))
+    expect(await screen.findByRole('form', { name: 'Borrador de checklist versionada' }))
+      .toBeInTheDocument()
+    expect(fakes.versionedTemplatesRead).toHaveBeenCalledExactlyOnceWith(versionedTemplateVersionId)
+    await user.click(screen.getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
+    expect(fakes.versionedTemplatesPublish).toHaveBeenCalledExactlyOnceWith(
+      versionedTemplateId,
+      versionedTemplateVersionId,
+      versionedTemplateRevisionId,
+    )
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesPublish).not.toHaveBeenCalled()
+  })
+
+  it('wires opt-in administrator assignments exclusively to versioned assignment clients', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    fakes.versionedAssignmentsListPublished.mockResolvedValue({
+      ok: true,
+      data: [versionedPublishedAssignment],
+    })
+    fakes.versionedAssignmentsListWorkers.mockResolvedValue({
+      ok: true,
+      data: [versionedAssignmentWorker],
+    })
+    fakes.versionedAssignmentsCreate.mockResolvedValue({
+      ok: true,
+      data: { id: versionedCreatedAssignmentId },
+    })
+    renderRoutes(fakes.services, adminState, '/asignaciones')
+    const user = userEvent.setup({ delay: null })
+
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist versionada' }))
+      .toBeInTheDocument()
+    const versionSelect = await screen.findByLabelText(/Versión publicada/)
+    await waitFor(() => expect(versionSelect).toBeEnabled())
+    expect(fakes.versionedAssignmentsListPublished).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.versionedAssignmentsListWorkers).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+
+    await user.selectOptions(versionSelect, versionedAssignmentVersionId)
+    await user.selectOptions(screen.getByLabelText(/Trabajador/), workerId)
+    fireEvent.change(screen.getByLabelText(/Fecha de vencimiento/), {
+      target: { value: '2026-12-31' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
+
+    await waitFor(() => expect(fakes.versionedAssignmentsCreate).toHaveBeenCalledExactlyOnceWith({
+      versionId: versionedAssignmentVersionId,
+      workerId,
+      dueOn: '2026-12-31',
+    }))
+    expect(await screen.findByText(new RegExp(`Identificador: ${versionedCreatedAssignmentId}`)))
+      .toBeInTheDocument()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
+  })
+
+  it('surfaces versioned administration failures in the panels without falling back to v1', async () => {
+    const templates = createServices({ versionedAdministration: true })
+    templates.versionedTemplatesList.mockResolvedValue({ ok: false, reason: 'unsupported' })
+    const checklists = renderRoutes(templates.services, adminState, '/checklists')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La administración de plantillas versionadas no está disponible en este proyecto.',
+    )
+    expect(templates.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(templates.templatesList).not.toHaveBeenCalled()
+    expect(templates.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(templates.templatesPublish).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    checklists.unmount()
+
+    const assignments = createServices({ versionedAdministration: true })
+    assignments.versionedAssignmentsListPublished.mockResolvedValue({
+      ok: true,
+      data: [versionedPublishedAssignment],
+    })
+    assignments.versionedAssignmentsListWorkers.mockResolvedValue({
+      ok: true,
+      data: [versionedAssignmentWorker],
+    })
+    assignments.versionedAssignmentsCreate.mockResolvedValue({
+      ok: false,
+      reason: 'invalid',
+    })
+    renderRoutes(assignments.services, adminState, '/asignaciones')
+    const user = userEvent.setup({ delay: null })
+    const versionSelect = await screen.findByLabelText(/Versión publicada/)
+    await waitFor(() => expect(versionSelect).toBeEnabled())
+    await user.selectOptions(versionSelect, versionedAssignmentVersionId)
+    await user.selectOptions(screen.getByLabelText(/Trabajador/), workerId)
+    fireEvent.change(screen.getByLabelText(/Fecha de vencimiento/), {
+      target: { value: '2026-12-31' },
+    })
+    await user.click(screen.getByRole('button', { name: 'Asignar checklist versionada' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El servidor rechazó los datos de la asignación. Revisa la versión, el trabajador y la fecha; no se creó ninguna asignación.',
+    )
+    expect(assignments.versionedAssignmentsCreate).toHaveBeenCalledExactlyOnceWith({
+      versionId: versionedAssignmentVersionId,
+      workerId,
+      dueOn: '2026-12-31',
+    })
+    expect(assignments.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(assignments.assignmentsListWorkers).not.toHaveBeenCalled()
+    expect(assignments.assignmentsCreate).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+  })
+
+  it('redirects workers away from opt-in administrator routes without admin calls', async () => {
+    const fakes = createServices({ versionedAdministration: true })
+    const checklists = renderRoutes(fakes.services, workerState, '/checklists')
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    await waitFor(() => expect(fakes.inspectionsListPending).toHaveBeenCalledTimes(1))
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.templatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.templatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()
+    checklists.unmount()
+
+    renderRoutes(fakes.services, workerState, '/asignaciones')
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListWorkers).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()
+  })
+
+  it('keeps an opt-in administrator /bandeja redirect on the legacy dashboard history metrics', async () => {
+    const fakes = createServices({ versioned: true, versionedAdministration: true })
+    fakes.historyList.mockResolvedValue({ ok: true, data: [legacyHistoryAttempt] })
+    fakes.versionedHistoryList.mockResolvedValue({
+      ok: true,
+      data: [versionedHistoryAttempt],
+    })
+    renderRoutes(fakes.services, adminState, '/bandeja')
+
+    expect(await screen.findByRole('region', { name: 'Resumen del historial' }))
+      .toBeInTheDocument()
+    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
+    expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
+    expect(fakes.versionedHistoryRead).not.toHaveBeenCalled()
+    expect(fakes.versionedWorkerListPending).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListMine).not.toHaveBeenCalled()
+    const summary = screen.getByRole('region', { name: 'Resumen del historial' })
+    expect(within(summary).getByText('Intentos', { selector: 'dt' }).nextElementSibling)
+      .toHaveTextContent(/^1$/)
   })
 
   it('remounts the opt-in worker inbox when the authenticated user identity changes', async () => {

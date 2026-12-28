@@ -1,11 +1,16 @@
 import { Navigate, Route, Routes, useParams } from 'react-router'
-import { AssignmentForm, AssignmentInbox, VersionedAssignmentInbox } from '../features/assignments'
+import {
+  AssignmentForm,
+  AssignmentInbox,
+  VersionedAssignmentInbox,
+  VersionedAssignmentsPanel,
+} from '../features/assignments'
 import type { ActiveSessionState } from '../features/auth'
 import {
   InspectionHistoryDetail, InspectionHistoryPanel, InspectionHome,
   VersionedInspectionHistoryDetail, VersionedInspectionHistoryPanel,
 } from '../features/inspections'
-import { TemplatesPanel } from '../features/templates'
+import { TemplatesPanel, VersionedTemplatesPanel } from '../features/templates'
 import type { AppServices } from './services/appServices'
 import { SECTION_PATHS } from './shell/connectedSections'
 
@@ -38,6 +43,7 @@ export function AppRoutes({ state, services }: {
   services: AppServices
 }) {
   const versionedInspections = services.versionedInspections
+  const versionedAdministration = services.versionedAdministration
   return (
     <Routes>
       {state.role === 'admin' ? (
@@ -45,14 +51,32 @@ export function AppRoutes({ state, services }: {
           <Route path={SECTION_PATHS.inicio} element={services.inspectionHistory ? (
             <InspectionHome key={`inspection-home:${state.userId}`} client={services.inspectionHistory} />
           ) : <></>} />
-          {services.templates ? (
+          {versionedAdministration ? (
+            <Route path={SECTION_PATHS.checklists} element={
+              <section aria-label="Biblioteca de checklists">
+                <VersionedTemplatesPanel
+                  key={`versioned-templates:${state.userId}`}
+                  client={versionedAdministration.templates}
+                />
+              </section>
+            } />
+          ) : services.templates ? (
             <Route path={SECTION_PATHS.checklists} element={
               <section aria-label="Biblioteca de checklists">
                 <TemplatesPanel key={`templates:${state.userId}`} client={services.templates} />
               </section>
             } />
           ) : null}
-          {services.assignments ? (
+          {versionedAdministration ? (
+            <Route path={SECTION_PATHS.asignaciones} element={
+              <section aria-label="Asignaciones de checklists">
+                <VersionedAssignmentsPanel
+                  key={`versioned-assignments:${state.userId}`}
+                  client={versionedAdministration.assignments}
+                />
+              </section>
+            } />
+          ) : services.assignments ? (
             <Route path={SECTION_PATHS.asignaciones} element={
               <section aria-label="Asignaciones de checklists">
                 <AssignmentForm key={`assignment-form:${state.userId}`} client={services.assignments} />

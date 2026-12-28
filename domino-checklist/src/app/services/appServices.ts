@@ -1,4 +1,9 @@
-import { createAssignmentsClient, type AssignmentsClient } from '../../features/assignments'
+import {
+  createAssignmentsClient,
+  createVersionedAssignmentsClient,
+  type AssignmentsClient,
+  type VersionedAssignmentsClient,
+} from '../../features/assignments'
 import { createAuthClient, type AuthClient } from '../../features/auth'
 import {
   createInspectionHistoryClient,
@@ -12,7 +17,12 @@ import {
   type VersionedInspectionHistoryDetailClient,
   type VersionedInspectionsClient,
 } from '../../features/inspections'
-import { createTemplatesClient, type TemplatesClient } from '../../features/templates'
+import {
+  createTemplatesClient,
+  createVersionedTemplatesClient,
+  type TemplatesClient,
+  type VersionedTemplatesClient,
+} from '../../features/templates'
 import type { SupabaseConfig } from '../../shared/config/supabaseConfig'
 import {
   createSupabaseClient,
@@ -29,11 +39,17 @@ export type AppServices = {
     readonly worker: VersionedInspectionsClient
     readonly history: VersionedInspectionHistoryClient & VersionedInspectionHistoryDetailClient
   }
+  readonly versionedAdministration?: {
+    readonly templates: VersionedTemplatesClient
+    readonly assignments: VersionedAssignmentsClient
+  }
 }
 
 type AppServicesOptions = {
   /** Explicitly select adapters for a compatible backend; never detected by probing. */
   readonly versionedInspections?: boolean
+  /** Explicitly select the versioned administration lane; never detected by probing. */
+  readonly versionedAdministration?: boolean
 }
 
 export type CreateAppServices = (config: SupabaseConfig) => AppServices
@@ -58,6 +74,12 @@ export function createAppServices(
       versionedInspections: {
         worker: createVersionedInspectionsClient(client),
         history: createVersionedInspectionHistoryClient(client),
+      },
+    } : {}),
+    ...(options.versionedAdministration === true ? {
+      versionedAdministration: {
+        templates: createVersionedTemplatesClient(client),
+        assignments: createVersionedAssignmentsClient(client),
       },
     } : {}),
   }

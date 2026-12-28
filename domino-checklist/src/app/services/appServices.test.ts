@@ -46,6 +46,11 @@ function createBackend() {
     },
     rpc(name: string, args: Record<string, unknown>) {
       state.calls.rpc.push({ name, args })
+      if (name === 'checklist_template_v2_list'
+        || name === 'checklist_assignment_v2_published'
+        || name === 'checklist_assignment_workers') {
+        return Promise.resolve({ data: [], error: null })
+      }
       return {
         order() {
           return this
@@ -78,6 +83,7 @@ describe('createAppServices', () => {
     expect(services.inspections).toBeDefined()
     expect(services.inspectionHistory).toBeDefined()
     expect(services.versionedInspections).toBeUndefined()
+    expect(services.versionedAdministration).toBeUndefined()
     expect(backend.state.calls.rpc).toEqual([])
 
     await expect(services.auth.signIn('admin@example.test', 'secret')).resolves.toEqual({ ok: true })
@@ -93,6 +99,46 @@ describe('createAppServices', () => {
       name: 'checklist_inspection_history',
       args: { p_area: null, p_from: null, p_to: null, p_worker_id: null },
     }])
+  })
+
+  it('does not compose versioned administration when explicitly disabled', () => {
+    const backend = createBackend()
+    const factory = vi.fn(() => backend.client as unknown as SupabaseClient)
+    const services = createAppServices(config, factory, { versionedAdministration: false })
+
+    expect(factory).toHaveBeenCalledExactlyOnceWith(config.url, config.publishableKey)
+    expect(services.versionedAdministration).toBeUndefined()
+    expect(backend.state.calls).toEqual({ signIn: [], signOut: 0, rpc: [], from: [] })
+  })
+
+  it('only composes the versioned administration lane on explicit opt-in with the shared client and no probing', async () => {
+    const backend = createBackend()
+    const factory = vi.fn(() => backend.client as unknown as SupabaseClient)
+    const services = createAppServices(config, factory, { versionedAdministration: true })
+
+    expect(factory).toHaveBeenCalledExactlyOnceWith(config.url, config.publishableKey)
+    expect(backend.state.calls).toEqual({ signIn: [], signOut: 0, rpc: [], from: [] })
+    expect(services.templates).toBeDefined()
+    expect(services.assignments).toBeDefined()
+    expect(services.versionedInspections).toBeUndefined()
+    expect(services.versionedAdministration).toBeDefined()
+    expect(services.versionedAdministration?.templates).toBeDefined()
+    expect(services.versionedAdministration?.assignments).toBeDefined()
+
+    await expect(services.versionedAdministration?.templates.list())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration?.assignments.listPublished())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration?.assignments.listWorkers())
+      .resolves.toEqual({ ok: true, data: [] })
+
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(backend.state.calls.from).toEqual([])
+    expect(backend.state.calls.rpc).toEqual([
+      { name: 'checklist_template_v2_list', args: undefined },
+      { name: 'checklist_assignment_v2_published', args: undefined },
+      { name: 'checklist_assignment_workers', args: undefined },
+    ])
   })
 
   it('only composes the versioned inspection adapters on explicit opt-in without probing', async () => {
