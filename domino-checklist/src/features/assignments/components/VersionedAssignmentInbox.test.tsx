@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   InspectionsClient,
+  InspectionsResult,
   OpenedInspection,
   VersionedInspectionsClient,
+  VersionedInspectionsFailureReason,
   VersionedOpenedInspection,
   VersionedOpenedInspectionV1,
   VersionedOpenedInspectionV2,
@@ -145,6 +147,7 @@ type LegacyClient = {
 }
 type PendingResult = Awaited<ReturnType<VersionedInspectionsClient['listPending']>>
 type OpenResult = Awaited<ReturnType<VersionedInspectionsClient['open']>>
+type LegacyFailureReason = Extract<InspectionsResult<unknown>, { ok: false }>['reason']
 
 const pending = (data: readonly VersionedPendingAssignment[]): PendingResult => ({ ok: true, data })
 
@@ -966,5 +969,183 @@ describe('VersionedAssignmentInbox', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(UNCONFIRMED)
     expect(legacySubmit).toHaveBeenCalledTimes(1)
     expect(legacyOpen).not.toHaveBeenCalled()
+  })
+
+  it('classifies every v2 submit failure through the shared release predicate', async () => {
+    const releaseByReason: Record<VersionedInspectionsFailureReason, boolean> = {
+      invalid: true,
+      stale: true,
+      'wrong-lane': true,
+      unconfirmed: false,
+      'already-submitted': false,
+      unauthorized: false,
+      unsupported: false,
+    }
+    const cases: [VersionedInspectionsFailureReason, boolean][] = [
+      ...Object.entries(releaseByReason) as [VersionedInspectionsFailureReason, boolean][],
+      ['rate-limited' as VersionedInspectionsFailureReason, false],
+    ]
+    const user = userEvent.setup()
+
+    for (const [reason, releases] of cases) {
+      const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+      versioned.listPending.mockResolvedValue(pending([v2Row]))
+      versioned.open.mockResolvedValue({ ok: true, data: v2Unsent() })
+      versioned.submit.mockResolvedValue({ ok: false, reason })
+      const view = renderInbox(versioned, legacy)
+
+      await user.click(await screen.findByRole('button', { name: 'Abrir Bodega' }))
+      await screen.findByText('Aún no se ha enviado.')
+      await user.click(answerButton('Extintor', 'Conforme'))
+      await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+      await waitFor(() => expect(versioned.submit).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+
+      await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+      await user.click(await screen.findByRole('button', { name: 'Abrir Bodega' }))
+
+      if (releases) {
+        expect(await screen.findByText('Aún no se ha enviado.')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Comprobar envío' })).not.toBeInTheDocument()
+      } else {
+        expect(await screen.findByRole('button', { name: 'Comprobar envío' })).toBeInTheDocument()
+        expect(screen.getByText(UNCONFIRMED)).toBeInTheDocument()
+        expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+      }
+      expect(versioned.submit).toHaveBeenCalledTimes(1)
+      expect(legacyListPending).not.toHaveBeenCalled()
+      expect(legacyOpen).not.toHaveBeenCalled()
+      expect(legacySubmit).not.toHaveBeenCalled()
+      view.unmount()
+    }
+  })
+
+  it('classifies every legacy submit failure through the shared release predicate', async () => {
+    const releaseByReason: Record<LegacyFailureReason, boolean> = {
+      invalid: true,
+      stale: true,
+      unauthorized: false,
+      'already-submitted': false,
+      unconfirmed: false,
+    }
+    const cases: [LegacyFailureReason, boolean][] = [
+      ...Object.entries(releaseByReason) as [LegacyFailureReason, boolean][],
+      ['rate-limited' as LegacyFailureReason, false],
+    ]
+    const user = userEvent.setup()
+
+    for (const [reason, releases] of cases) {
+      const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+      versioned.listPending.mockResolvedValue(pending([v1Row]))
+      versioned.open.mockResolvedValue({ ok: true, data: v1Opened() })
+      legacySubmit.mockResolvedValue({ ok: false, reason })
+      legacyOpen.mockResolvedValue({ ok: true, data: legacyOpened() })
+      const view = renderInbox(versioned, legacy)
+
+      await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+      await screen.findByText('Aún no se ha enviado.')
+      await answerV1Conforme(user)
+      await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+      await waitFor(() => expect(legacySubmit).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+
+      await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+      await user.click(await screen.findByRole('button', { name: 'Abrir Montacargas' }))
+
+      if (releases) {
+        expect(await screen.findByText('Aún no se ha enviado.')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: 'Comprobar envío' })).not.toBeInTheDocument()
+      } else {
+        expect(await screen.findByRole('button', { name: 'Comprobar envío' })).toBeInTheDocument()
+        expect(screen.getByRole('alert')).toHaveTextContent(UNCONFIRMED)
+        expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
+      }
+      expect(legacySubmit).toHaveBeenCalledTimes(1)
+      expect(versioned.submit).not.toHaveBeenCalled()
+      expect(legacyListPending).not.toHaveBeenCalled()
+      view.unmount()
+    }
+  })
+
+  it('refreshes pending once after schema-2 confirmation and removes the completed row', async () => {
+    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const refreshRead = deferred<PendingResult>()
+    versioned.listPending
+      .mockResolvedValueOnce(pending([v2Row, v1Row]))
+      .mockImplementationOnce(() => refreshRead.promise)
+    versioned.open
+      .mockResolvedValueOnce({ ok: true, data: v2Unsent() })
+      .mockResolvedValueOnce({ ok: true, data: v2Submitted() })
+    versioned.submit.mockResolvedValue({ ok: true, data: { id: v2AttemptId } })
+    renderInbox(versioned, legacy)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Abrir Bodega' }))
+    await screen.findByText('Aún no se ha enviado.')
+    await user.click(answerButton('Extintor', 'Conforme'))
+    await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+    expect(await screen.findByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+    await waitFor(() => expect(versioned.listPending).toHaveBeenCalledTimes(2))
+    expect(screen.getByText(TIME)).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Resultado de la inspección' }))
+      .toHaveTextContent('Extintor: Conforme')
+    expect(versioned.submit).toHaveBeenCalledTimes(1)
+
+    await act(async () => { refreshRead.resolve(pending([v1Row])) })
+    await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+
+    expect(await screen.findByRole('button', { name: 'Abrir Montacargas' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Abrir Bodega' })).not.toBeInTheDocument()
+    expect(versioned.listPending).toHaveBeenCalledTimes(2)
+    expect(versioned.submit).toHaveBeenCalledTimes(1)
+    expect(legacyListPending).not.toHaveBeenCalled()
+    expect(legacyOpen).not.toHaveBeenCalled()
+    expect(legacySubmit).not.toHaveBeenCalled()
+  })
+
+  it('keeps the confirmed schema-2 send guard when the stale pending row returns', async () => {
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
+    versioned.listPending
+      .mockResolvedValueOnce(pending([v2Row]))
+      .mockResolvedValueOnce(pending([v2Row]))
+    versioned.open
+      .mockResolvedValueOnce({ ok: true, data: v2Unsent() })
+      .mockResolvedValueOnce({ ok: true, data: v2Submitted() })
+      .mockResolvedValueOnce({ ok: true, data: v2Unsent() })
+      .mockResolvedValueOnce({ ok: true, data: v2Submitted() })
+    versioned.submit.mockResolvedValue({ ok: true, data: { id: v2AttemptId } })
+    renderInbox(versioned, legacy)
+    const user = userEvent.setup()
+
+    await user.click(await screen.findByRole('button', { name: 'Abrir Bodega' }))
+    await screen.findByText('Aún no se ha enviado.')
+    await user.click(answerButton('Extintor', 'Conforme'))
+    await user.click(screen.getByRole('button', { name: 'Enviar inspección' }))
+
+    expect(await screen.findByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+    await waitFor(() => expect(versioned.listPending).toHaveBeenCalledTimes(2))
+    await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
+    await user.click(await screen.findByRole('button', { name: 'Abrir Bodega' }))
+
+    expect(await screen.findByRole('button', { name: 'Comprobar envío' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(UNCONFIRMED)
+    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
+    expect(versioned.submit).toHaveBeenCalledTimes(1)
+    expect(versioned.listPending).toHaveBeenCalledTimes(2)
+
+    await user.click(screen.getByRole('button', { name: 'Comprobar envío' }))
+
+    expect(await screen.findByText(TIME)).toHaveAttribute('dateTime', submittedAt)
+    expect(screen.getByRole('region', { name: 'Resultado de la inspección' }))
+      .toHaveTextContent('Extintor: Conforme')
+    expect(versioned.submit).toHaveBeenCalledTimes(1)
+    expect(versioned.listPending).toHaveBeenCalledTimes(2)
+    expect(legacyOpen).not.toHaveBeenCalled()
+    expect(legacySubmit).not.toHaveBeenCalled()
   })
 })

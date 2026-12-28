@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   InspectionSubmission,
   InspectionsClient,
@@ -43,6 +43,10 @@ type LegacySendMarker = {
   state: 'unreconciled' | 'refresh-started'
 }
 
+type VersionedSendState =
+  | { readonly outcome: 'unresolved'; readonly acknowledgedAttemptId: string | null }
+  | { readonly outcome: 'confirmed'; readonly attemptId: string }
+
 type VersionedSendMarker = {
   readonly key: string
   readonly scopeKey: string
@@ -51,14 +55,13 @@ type VersionedSendMarker = {
   readonly title: string
   readonly area: VersionedOpenedInspectionV2['area']
   readonly dueOn: string
-  outcome: 'unresolved' | 'confirmed'
-  expectedAttemptId: string | null
+  state: VersionedSendState
+  refreshStarted: boolean
 }
 
 type OpenedContext = {
   readonly source: Source
   readonly legacyClient: LegacyInboxInspectionsClient | undefined
-  readonly row: VersionedPendingAssignment
   readonly data: VersionedOpenedInspection
   readonly request: number
   readonly recovering: boolean
@@ -67,7 +70,6 @@ type OpenedContext = {
 
 type RecoveryContext = {
   readonly marker: VersionedSendMarker
-  readonly row: VersionedPendingAssignment
   readonly checking: boolean
 }
 
@@ -97,40 +99,56 @@ function matchesPending(
     && opened.templateVersionId.length > 0
 }
 
-function releasesVersionedMarker(reason: VersionedInspectionsFailureReason): boolean {
-  return reason === 'invalid'
-    || reason === 'stale'
-    || reason === 'unauthorized'
-    || reason === 'wrong-lane'
-    || reason === 'unsupported'
+/**
+ * Shared release gate for both lanes' send guards. Only failures that prove the
+ * write was definitively rejected without storing an attempt release a guard:
+ * `invalid`, `stale` and `wrong-lane`. Uncertain (`unconfirmed`),
+ * `already-submitted`, `unauthorized`, `unsupported` and any unlisted future
+ * reason retain the guard until a read-back resolves it; never fall back.
+ */
+function releasesSendGuard(reason: VersionedInspectionsFailureReason): boolean {
+  return reason === 'invalid' || reason === 'stale' || reason === 'wrong-lane'
 }
 
-function isAuthoritativeConfirmation(
+/**
+ * Exact authoritative confirmation rule for a schema-2 send marker. A read
+ * confirms only when it is schema 2, matches the pinned assignment id, version,
+ * template version, title, area and due date, and stores an attempt id,
+ * submitted time and non-empty answers. An unresolved marker (no acknowledged
+ * submit attempt id) accepts that stored attempt as-is; an acknowledged marker
+ * (submit returned an attempt id) additionally requires the exact same attempt
+ * id, and a confirmed marker continues to require its confirmed attempt id.
+ */
+function authoritativeAttemptId(
   marker: VersionedSendMarker,
   opened: VersionedOpenedInspection,
-): boolean {
-  if (opened.answerSchema !== 2) return false
-  if (normalizedId(opened.id) !== marker.key) return false
-  if (opened.version !== marker.version) return false
-  if (opened.templateVersionId !== marker.templateVersionId) return false
-  if (opened.attemptId === null || opened.submittedAt === null) return false
-  if (opened.answers === null || opened.answers.length === 0) return false
+): string | null {
+  if (opened.answerSchema !== 2) return null
+  if (normalizedId(opened.id) !== marker.key) return null
+  if (opened.version !== marker.version) return null
+  if (opened.templateVersionId !== marker.templateVersionId) return null
+  if (opened.attemptId === null || opened.submittedAt === null) return null
+  if (opened.answers === null || opened.answers.length === 0) return null
   if (opened.title !== marker.title
     || opened.area !== marker.area
-    || opened.dueOn !== marker.dueOn) return false
-  if (marker.outcome === 'confirmed' && marker.expectedAttemptId === null) return false
-  if (marker.expectedAttemptId !== null
-    && normalizedId(opened.attemptId) !== marker.expectedAttemptId) return false
-  return true
+    || opened.dueOn !== marker.dueOn) return null
+  const attemptId = normalizedId(opened.attemptId)
+  if (marker.state.outcome === 'confirmed') {
+    return attemptId === marker.state.attemptId ? attemptId : null
+  }
+  if (marker.state.acknowledgedAttemptId !== null
+    && attemptId !== marker.state.acknowledgedAttemptId) return null
+  return attemptId
 }
 
 function markVersionedConfirmed(
   marker: VersionedSendMarker,
-  opened: VersionedOpenedInspectionV2,
-) {
-  if (opened.attemptId === null) return
-  marker.outcome = 'confirmed'
-  marker.expectedAttemptId = normalizedId(opened.attemptId)
+  opened: VersionedOpenedInspection,
+): opened is VersionedOpenedInspectionV2 {
+  const attemptId = authoritativeAttemptId(marker, opened)
+  if (attemptId === null) return false
+  marker.state = { outcome: 'confirmed', attemptId }
+  return true
 }
 
 export function useVersionedAssignmentInbox({
@@ -157,7 +175,8 @@ export function useVersionedAssignmentInbox({
   // Only legacy schema 1 sends use this lock and read-back map.
   const possibleSends = useRef(new Map<string, LegacySendMarker>())
   // Versioned guards live at inbox scope by normalized pinned assignment until scope change
-  // or a definite rejected unresolved write; confirmed guards retain only outcome/attempt id.
+  // or a definite non-submitted rejection of an unresolved write; a confirmed guard
+  // keeps its exact attempt id and blocks any later resend.
   const versionedSends = useRef(new Map<string, VersionedSendMarker>())
   const activeSourceRef = useRef(activeSource)
   const [list, setList] = useState<ListState>(() => ({
@@ -180,29 +199,39 @@ export function useVersionedAssignmentInbox({
     setSelection(null)
   }, [activeSource])
 
+  const applyList = useCallback((request: number, source: Source, result: InboxRead) => {
+    if (request !== latestRequest.current || activeSourceRef.current !== source) return
+    setList((current) => result.ok
+      ? { source, load: 'ready', assignments: result.data }
+      : { source, load: 'error', assignments: current.source === source ? current.assignments : [] })
+  }, [])
+
+  const markPendingLoading = useCallback((source: Source) => {
+    setList((current) => current.source === source
+      ? { ...current, load: 'loading' }
+      : { source, load: 'loading', assignments: [] })
+  }, [])
+
+  const loadPending = useCallback(async (source: Source) => {
+    const request = ++latestRequest.current
+    let result: InboxRead
+    try {
+      const response = await source.client.listPending()
+      result = response.ok ? { ok: true, data: response.data } : { ok: false }
+    } catch {
+      result = { ok: false }
+    }
+    applyList(request, source, result)
+  }, [applyList])
+
   useEffect(() => {
     const source = activeSource
-    const request = ++latestRequest.current
-    let active = true
-    void (async () => {
-      let result: InboxRead
-      try {
-        const response = await source.client.listPending()
-        result = response.ok ? { ok: true, data: response.data } : { ok: false }
-      } catch {
-        result = { ok: false }
-      }
-      if (!active || request !== latestRequest.current || activeSourceRef.current !== source) return
-      setList((current) => result.ok
-        ? { source, load: 'ready', assignments: result.data }
-        : { source, load: 'error', assignments: current.source === source ? current.assignments : [] })
-    })()
+    void loadPending(source)
     return () => {
-      active = false
       latestRequest.current += 1
       latestOpen.current += 1
     }
-  }, [activeSource])
+  }, [activeSource, loadPending])
 
   const visibleList: ListState = list.source === activeSource
     ? list
@@ -216,27 +245,10 @@ export function useVersionedAssignmentInbox({
     : null
   const today = now()
 
-  function applyList(request: number, source: Source, result: InboxRead) {
-    if (request !== latestRequest.current || activeSourceRef.current !== source) return
-    setList((current) => result.ok
-      ? { source, load: 'ready', assignments: result.data }
-      : { source, load: 'error', assignments: current.source === source ? current.assignments : [] })
-  }
-
   async function refresh() {
     const source = activeSource
-    const request = ++latestRequest.current
-    setList((current) => current.source === source
-      ? { ...current, load: 'loading' }
-      : { source, load: 'loading', assignments: [] })
-    let result: InboxRead
-    try {
-      const response = await source.client.listPending()
-      result = response.ok ? { ok: true, data: response.data } : { ok: false }
-    } catch {
-      result = { ok: false }
-    }
-    applyList(request, source, result)
+    markPendingLoading(source)
+    await loadPending(source)
   }
 
   async function refreshConfirmedPending(source: Source, assignmentId: string) {
@@ -245,18 +257,17 @@ export function useVersionedAssignmentInbox({
     const entry = possibleSends.current.get(key)
     if (!entry || entry.scopeKey !== source.scopeKey || entry.state !== 'unreconciled') return
     entry.state = 'refresh-started'
-    const request = ++latestRequest.current
-    setList((current) => current.source === source
-      ? { ...current, load: 'loading' }
-      : { source, load: 'loading', assignments: [] })
-    let result: InboxRead
-    try {
-      const response = await source.client.listPending()
-      result = response.ok ? { ok: true, data: response.data } : { ok: false }
-    } catch {
-      result = { ok: false }
-    }
-    applyList(request, source, result)
+    markPendingLoading(source)
+    await loadPending(source)
+  }
+
+  async function refreshConfirmedVersionedPending(source: Source, marker: VersionedSendMarker) {
+    if (activeSourceRef.current !== source) return
+    if (marker.scopeKey !== source.scopeKey) return
+    if (marker.state.outcome !== 'confirmed' || marker.refreshStarted) return
+    marker.refreshStarted = true
+    markPendingLoading(source)
+    await loadPending(source)
   }
 
   function createVersionedDetailClient(
@@ -284,21 +295,24 @@ export function useVersionedAssignmentInbox({
           title: pinned.title,
           area: pinned.area,
           dueOn: pinned.dueOn,
-          outcome: 'unresolved',
-          expectedAttemptId: null,
+          state: { outcome: 'unresolved', acknowledgedAttemptId: null },
+          refreshStarted: false,
         }
         // Synchronous marker before the write: back/refresh/reopen can never forget it.
         versionedSends.current.set(key, marker)
         const result = await source.client.submit(input)
         if (result.ok) {
           if (versionedSends.current.get(key) === marker
-            && marker.outcome === 'unresolved') {
-            marker.expectedAttemptId = normalizedId(result.data.id)
+            && marker.state.outcome === 'unresolved') {
+            marker.state = {
+              outcome: 'unresolved',
+              acknowledgedAttemptId: normalizedId(result.data.id),
+            }
           }
           return result
         }
-        if (releasesVersionedMarker(result.reason)
-          && marker.outcome === 'unresolved'
+        if (releasesSendGuard(result.reason)
+          && marker.state.outcome === 'unresolved'
           && versionedSends.current.get(key) === marker) {
           versionedSends.current.delete(key)
         }
@@ -318,33 +332,23 @@ export function useVersionedAssignmentInbox({
       return {
         ...current,
         recovery: null,
-        opened: {
-          source,
-          legacyClient: undefined,
-          row: current.row,
-          data: opened,
-          request: latestOpen.current,
-          recovering: false,
-          detailClient: createVersionedDetailClient(source, opened),
-        },
+        opened: buildOpenedContext(source, opened, latestOpen.current),
       }
     })
   }
 
   function confirmVersionedRead(source: Source, opened: VersionedOpenedInspection) {
     if (activeSourceRef.current !== source) return
-    if (opened.answerSchema !== 2) return
     const key = normalizedId(opened.id)
     const marker = versionedSends.current.get(key)
     if (!marker || marker.scopeKey !== source.scopeKey) return
-    if (!isAuthoritativeConfirmation(marker, opened)) return
-    markVersionedConfirmed(marker, opened)
+    if (!markVersionedConfirmed(marker, opened)) return
     settleConfirmedRecovery(source, marker, opened)
+    void refreshConfirmedVersionedPending(source, marker)
   }
 
   function buildOpenedContext(
     source: Source,
-    row: VersionedPendingAssignment,
     opened: VersionedOpenedInspection,
     request: number,
   ): OpenedContext {
@@ -352,8 +356,7 @@ export function useVersionedAssignmentInbox({
       && possibleSends.current.has(normalizedId(opened.id))
     return {
       source,
-      legacyClient: inspections,
-      row,
+      legacyClient: opened.answerSchema === 1 ? inspections : undefined,
       data: opened,
       request,
       recovering,
@@ -384,7 +387,7 @@ export function useVersionedAssignmentInbox({
           row,
           openState: 'ready',
           opened: null,
-          recovery: { marker: activeMarker, row, checking: false },
+          recovery: { marker: activeMarker, checking: false },
         })
       } else {
         setSelection((current) => current && current.source === source && current.row.id === row.id
@@ -395,15 +398,15 @@ export function useVersionedAssignmentInbox({
     }
     const opened = result.data
     if (activeMarker) {
-      if (isAuthoritativeConfirmation(activeMarker, opened)) {
-        if (opened.answerSchema === 2) markVersionedConfirmed(activeMarker, opened)
+      if (markVersionedConfirmed(activeMarker, opened)) {
         setSelection({
           source,
           row,
           openState: 'ready',
-          opened: buildOpenedContext(source, row, opened, request),
+          opened: buildOpenedContext(source, opened, request),
           recovery: null,
         })
+        void refreshConfirmedVersionedPending(source, activeMarker)
         return
       }
       setSelection({
@@ -411,7 +414,7 @@ export function useVersionedAssignmentInbox({
         row,
         openState: 'ready',
         opened: null,
-        recovery: { marker: activeMarker, row, checking: false },
+        recovery: { marker: activeMarker, checking: false },
       })
       return
     }
@@ -419,7 +422,7 @@ export function useVersionedAssignmentInbox({
       source,
       row,
       openState: 'ready',
-      opened: buildOpenedContext(source, row, opened, request),
+      opened: buildOpenedContext(source, opened, request),
       recovery: null,
     })
     if (opened.answerSchema === 1 && opened.attemptId !== null && opened.submittedAt !== null) {
@@ -474,29 +477,21 @@ export function useVersionedAssignmentInbox({
           : currentSelectionState)
         return
       }
-      if (result.ok && matchesPending(current.row, result.data)
-        && isAuthoritativeConfirmation(marker, result.data)) {
+      if (result.ok && matchesPending(current.row, result.data)) {
         const opened = result.data
-        if (opened.answerSchema !== 2) return
-        markVersionedConfirmed(marker, opened)
-        setSelection((currentSelectionState) => {
-          if (!currentSelectionState || currentSelectionState.source !== source) return currentSelectionState
-          if (currentSelectionState.recovery?.marker !== marker) return currentSelectionState
-          return {
-            ...currentSelectionState,
-            recovery: null,
-            opened: {
-              source,
-              legacyClient: undefined,
-              row: current.row,
-              data: opened,
-              request,
-              recovering: false,
-              detailClient: createVersionedDetailClient(source, opened),
-            },
-          }
-        })
-        return
+        if (markVersionedConfirmed(marker, opened)) {
+          setSelection((currentSelectionState) => {
+            if (!currentSelectionState || currentSelectionState.source !== source) return currentSelectionState
+            if (currentSelectionState.recovery?.marker !== marker) return currentSelectionState
+            return {
+              ...currentSelectionState,
+              recovery: null,
+              opened: buildOpenedContext(source, opened, request),
+            }
+          })
+          void refreshConfirmedVersionedPending(source, marker)
+          return
+        }
       }
       setSelection((currentSelectionState) => currentSelectionState
         && currentSelectionState.source === source
@@ -536,11 +531,8 @@ export function useVersionedAssignmentInbox({
           if (entry.scopeKey === source.scopeKey
             && possibleSends.current.get(key) === entry
             && entry.state === 'unreconciled'
-            && !result.ok && (
-              result.reason === 'invalid'
-              || result.reason === 'stale'
-              || result.reason === 'unauthorized'
-            )) {
+            && !result.ok
+            && releasesSendGuard(result.reason)) {
             possibleSends.current.delete(key)
             if (activeSourceRef.current === source) {
               setSelection((current) => {
