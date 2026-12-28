@@ -978,8 +978,8 @@ describe('VersionedAssignmentInbox', () => {
       'wrong-lane': true,
       unconfirmed: false,
       'already-submitted': false,
-      unauthorized: false,
-      unsupported: false,
+      unauthorized: true,
+      unsupported: true,
     }
     const cases: [VersionedInspectionsFailureReason, boolean][] = [
       ...Object.entries(releaseByReason) as [VersionedInspectionsFailureReason, boolean][],
@@ -1026,7 +1026,7 @@ describe('VersionedAssignmentInbox', () => {
     const releaseByReason: Record<LegacyFailureReason, boolean> = {
       invalid: true,
       stale: true,
-      unauthorized: false,
+      unauthorized: true,
       'already-submitted': false,
       unconfirmed: false,
     }

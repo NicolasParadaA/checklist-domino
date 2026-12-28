@@ -100,14 +100,18 @@ function matchesPending(
 }
 
 /**
- * Shared release gate for both lanes' send guards. Only failures that prove the
- * write was definitively rejected without storing an attempt release a guard:
- * `invalid`, `stale` and `wrong-lane`. Uncertain (`unconfirmed`),
- * `already-submitted`, `unauthorized`, `unsupported` and any unlisted future
- * reason retain the guard until a read-back resolves it; never fall back.
+ * Shared release gate for both lanes' send guards. Definitive pre-write
+ * rejections release a guard: `invalid`, `stale`, `unauthorized`,
+ * `wrong-lane` and `unsupported`. Uncertain (`unconfirmed`),
+ * `already-submitted` and any unlisted future reason retain the guard until a
+ * read-back resolves it; never fall back.
  */
 function releasesSendGuard(reason: VersionedInspectionsFailureReason): boolean {
-  return reason === 'invalid' || reason === 'stale' || reason === 'wrong-lane'
+  return reason === 'invalid'
+    || reason === 'stale'
+    || reason === 'unauthorized'
+    || reason === 'wrong-lane'
+    || reason === 'unsupported'
 }
 
 /**
