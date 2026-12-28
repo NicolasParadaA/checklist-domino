@@ -23,3 +23,6 @@ export {
   type VersionedAnswerOption,
   type VersionedAnswerQuestion,
 } from './model/versionedAnswerModel'
+export { VersionedTemplateEditor } from './components/VersionedTemplateEditor'
+export type { VersionedTemplateEditorProps } from './components/VersionedTemplateEditor'
+export type { VersionedTemplateEditorInitial } from './model/versionedTemplateEditor'

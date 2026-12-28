@@ -1,0 +1,312 @@
+import { Button } from 'primereact/button'
+import { InputText } from 'primereact/inputtext'
+import { useId, type FormEvent } from 'react'
+import { AREA_LABELS, TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
+import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
+import {
+  useVersionedTemplateEditor,
+  type VersionedEditorNotice,
+} from '../hooks/useVersionedTemplateEditor'
+import type { VersionedTemplateEditorInitial } from '../model/versionedTemplateEditor'
+import { VersionedAnswerOptionsEditor } from './VersionedAnswerOptionsEditor'
+
+export type VersionedTemplateEditorProps = {
+  readonly client: VersionedTemplatesClient
+  readonly initial: VersionedTemplateEditorInitial
+  readonly sourceKey?: string
+  readonly onReloadToList?: () => void
+}
+
+function failureMessage(notice: VersionedEditorNotice): string | null {
+  if (notice.kind !== 'failure' || notice.reason === 'invalid-source') return null
+  if (notice.reason === 'unauthorized') return 'No tienes permiso para administrar plantillas versionadas.'
+  if (notice.reason === 'unsupported') return 'Guardar borradores versionados no está disponible en este proyecto.'
+  if (notice.reason === 'invalid') {
+    return 'El servidor rechazó los datos del borrador. Revisa los campos e inténtalo de nuevo.'
+  }
+  if (notice.reason === 'read-failed') return 'No pudimos leer la versión guardada. Recarga la lista antes de continuar.'
+  return 'La versión guardada ya no está disponible. Recarga la lista.'
+}
+
+export function VersionedTemplateEditor({
+  client,
+  initial,
+  sourceKey,
+  onReloadToList,
+}: VersionedTemplateEditorProps) {
+  const editor = useVersionedTemplateEditor({ client, initial, sourceKey })
+  const headingId = useId()
+  const { form, editable, canSave, writing, reading, blocked, notice } = editor
+
+  if (form === null) {
+    return (
+      <section className="rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <div role="alert" className="rounded-xl border border-solid border-red-200 bg-red-50 p-3 text-sm text-red-950">
+          La versión inicial no es un borrador versionado editable.
+        </div>
+      </section>
+    )
+  }
+
+  const failure = notice ? failureMessage(notice) : null
+  const blockText = blocked === 'create'
+    ? 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado o recarga la lista.'
+    : blocked === 'update'
+      ? 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada; lee la versión guardada o recarga la lista antes de continuar.'
+      : null
+  const statusText = writing
+    ? 'Guardando borrador…'
+    : reading
+      ? 'Leyendo la versión guardada…'
+      : notice?.kind === 'saved'
+        ? `Borrador guardado: v${notice.version}.`
+        : notice?.kind === 'recovered'
+          ? `Versión actualizada desde el servidor: v${notice.version}. Revisa los cambios antes de guardar.`
+          : ''
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void editor.saveDraft()
+  }
+
+  return (
+    <form
+      className="flex min-w-0 flex-col gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+      aria-labelledby={headingId}
+      onSubmit={submit}
+      noValidate
+    >
+      <div className="min-w-0">
+        <h2 id={headingId} className="m-0 text-xl font-semibold tracking-tight text-slate-950 wrap-anywhere">
+          Borrador de checklist versionada
+        </h2>
+        <p className="m-0 mt-1 text-sm text-slate-600">
+          Edita el título, las preguntas y las respuestas. Guardar crea o actualiza el borrador versionado.
+        </p>
+      </div>
+      {statusText !== '' && (
+        <p
+          role="status"
+          className="m-0 rounded-xl border border-solid border-slate-200 bg-slate-50 p-3 text-sm text-slate-700 wrap-anywhere"
+        >
+          {statusText}
+        </p>
+      )}
+      {(blockText !== null || failure !== null) && (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-col gap-2 rounded-xl border border-solid border-red-200 bg-red-50 p-3 text-sm text-red-950"
+        >
+          {blockText !== null && <p className="m-0 wrap-anywhere">{blockText}</p>}
+          {failure !== null && <p className="m-0 wrap-anywhere">{failure}</p>}
+          {blocked !== null && (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {blocked === 'create' && (
+                <Button
+                  type="button"
+                  label="Reintentar guardado"
+                  disabled={writing || reading}
+                  onClick={() => void editor.retryCreate()}
+                  className="min-h-11 w-full sm:w-auto"
+                />
+              )}
+              {blocked === 'update' && editor.canReadAuthoritative && (
+                <Button
+                  type="button"
+                  outlined
+                  label="Leer versión guardada"
+                  disabled={writing || reading}
+                  onClick={() => void editor.readAuthoritative()}
+                  className="min-h-11 w-full sm:w-auto"
+                />
+              )}
+              {onReloadToList && (
+                <Button
+                  type="button"
+                  outlined
+                  label="Recargar lista"
+                  disabled={writing || reading}
+                  onClick={onReloadToList}
+                  className="min-h-11 w-full sm:w-auto"
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+          Título
+          <InputText
+            value={form.title}
+            disabled={!editable}
+            onChange={(event) => editor.changeTitle(event.target.value)}
+            className="min-h-11 w-full min-w-0"
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+          Área
+          <select
+            className="p-inputtext p-component min-h-11 w-full min-w-0"
+            value={form.area}
+            disabled={!editable}
+            onChange={(event) => editor.changeArea(event.target.value as TemplateArea)}
+          >
+            {TEMPLATE_AREAS.map((area) => (
+              <option key={area} value={area}>{AREA_LABELS[area]}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <VersionedAnswerOptionsEditor
+        legend="Respuestas predeterminadas"
+        options={form.defaultOptions}
+        disabled={!editable}
+        onChangeLabel={editor.changeDefaultOptionLabel}
+        onChangeOutcome={editor.changeDefaultOptionOutcome}
+        onChangeFullCredit={editor.changeDefaultOptionFullCredit}
+        onAdd={editor.addDefaultOption}
+        onRemove={editor.removeDefaultOption}
+      />
+      <section className="flex min-w-0 flex-col gap-3" aria-labelledby={`${headingId}-questions`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 id={`${headingId}-questions`} className="m-0 text-lg font-semibold text-slate-950">Preguntas</h3>
+          <Button type="button" text label="Agregar pregunta" disabled={!editable} onClick={editor.addQuestion} />
+        </div>
+        {form.questions.map((question, index) => {
+          const number = index + 1
+          const custom = question.options !== null
+          return (
+            <fieldset
+              key={question.id}
+              className="flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 p-3 sm:p-4"
+            >
+              <legend className="max-w-full px-1 text-base font-semibold text-slate-900">
+                Pregunta {number}
+              </legend>
+              <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+                {`Texto de la pregunta ${number}`}
+                <InputText
+                  value={question.prompt}
+                  disabled={!editable}
+                  onChange={(event) => editor.changeQuestionPrompt(question.id, event.target.value)}
+                  className="min-h-11 w-full min-w-0"
+                />
+              </label>
+              <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+                  {`Respuestas de la pregunta ${number}`}
+                  <select
+                    className="p-inputtext p-component min-h-11 w-full min-w-0"
+                    value={custom ? 'custom' : 'inherit'}
+                    disabled={!editable}
+                    onChange={(event) => editor.changeQuestionOptionsMode(
+                      question.id,
+                      event.target.value as 'inherit' | 'custom',
+                    )}
+                  >
+                    <option value="inherit">Usar las respuestas predeterminadas</option>
+                    <option value="custom">Personalizar para esta pregunta</option>
+                  </select>
+                </label>
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+                  {`Puntaje de la pregunta ${number}`}
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    inputMode="numeric"
+                    className="p-inputtext p-component min-h-11 w-full min-w-0"
+                    value={question.weight}
+                    disabled={!editable || !form.audit.enabled}
+                    onChange={(event) => editor.changeQuestionWeight(question.id, event.target.value)}
+                  />
+                </label>
+              </div>
+              {!form.audit.enabled && (
+                <p className="m-0 text-sm text-slate-600">Activa la auditoría para editar el puntaje.</p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  text
+                  label="Subir"
+                  aria-label={`Subir pregunta ${number}`}
+                  disabled={!editable || index === 0}
+                  onClick={() => editor.moveQuestion(index, -1)}
+                />
+                <Button
+                  type="button"
+                  text
+                  label="Bajar"
+                  aria-label={`Bajar pregunta ${number}`}
+                  disabled={!editable || index === form.questions.length - 1}
+                  onClick={() => editor.moveQuestion(index, 1)}
+                />
+                <Button
+                  type="button"
+                  text
+                  label="Eliminar"
+                  aria-label={`Eliminar pregunta ${number}`}
+                  disabled={!editable}
+                  onClick={() => editor.removeQuestion(question.id)}
+                />
+              </div>
+              {custom && question.options !== null && (
+                <VersionedAnswerOptionsEditor
+                  legend={`Respuestas propias de la pregunta ${number}`}
+                  options={question.options}
+                  disabled={!editable}
+                  onChangeLabel={(optionId, value) => editor.changeQuestionOptionLabel(question.id, optionId, value)}
+                  onChangeOutcome={(optionId, outcome) => editor.changeQuestionOptionOutcome(question.id, optionId, outcome)}
+                  onChangeFullCredit={(optionId, full) => editor.changeQuestionOptionFullCredit(question.id, optionId, full)}
+                  onAdd={() => editor.addQuestionOption(question.id)}
+                  onRemove={(optionId) => editor.removeQuestionOption(question.id, optionId)}
+                />
+              )}
+            </fieldset>
+          )
+        })}
+      </section>
+      <fieldset className="flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 p-3 sm:p-4">
+        <legend className="max-w-full px-1 text-base font-semibold text-slate-900">Auditoría</legend>
+        <label className="flex min-h-11 min-w-0 items-center gap-2 text-sm font-medium text-slate-800">
+          <input
+            type="checkbox"
+            className="size-4 shrink-0"
+            checked={form.audit.enabled}
+            disabled={!editable}
+            onChange={(event) => editor.changeAuditEnabled(event.target.checked)}
+          />
+          Activar auditoría
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-medium text-slate-800">
+          Umbral de aprobación (%)
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="any"
+            inputMode="decimal"
+            className="p-inputtext p-component min-h-11 w-full min-w-0"
+            value={form.audit.passingPercent}
+            disabled={!editable || !form.audit.enabled}
+            onChange={(event) => editor.changeAuditPercent(event.target.value)}
+          />
+        </label>
+        <p className="m-0 text-sm text-slate-600">
+          Si la auditoría está desactivada, el umbral se guarda como nulo. Los puntajes se conservan y no se recalculan automáticamente.
+        </p>
+      </fieldset>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <Button
+          type="submit"
+          label={writing ? 'Guardando…' : 'Guardar borrador'}
+          disabled={!canSave}
+          className="min-h-11 w-full sm:w-auto"
+        />
+      </div>
+      <p className="m-0 text-sm text-slate-600">La publicación de esta versión todavía no está disponible.</p>
+    </form>
+  )
+}

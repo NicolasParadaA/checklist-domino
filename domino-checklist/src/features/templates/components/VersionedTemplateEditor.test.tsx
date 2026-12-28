@@ -1,0 +1,567 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type {
+  SaveVersionedTemplateDraftInput,
+  VersionedTemplateVersion,
+  VersionedTemplatesClient,
+  VersionedTemplatesResult,
+} from '../api/versionedTemplatesClient'
+import type { VersionedAnswerDefinition } from '../model/versionedAnswerModel'
+import { VersionedTemplateEditor } from './VersionedTemplateEditor'
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const ID = {
+  d1: '10000000-0000-4000-8000-000000000001',
+  d2: '10000000-0000-4000-8000-000000000002',
+  d3: '10000000-0000-4000-8000-000000000003',
+  q1: '20000000-0000-4000-8000-000000000001',
+  q2: '20000000-0000-4000-8000-000000000002',
+  o1: '30000000-0000-4000-8000-000000000001',
+  o2: '30000000-0000-4000-8000-000000000002',
+  version: '50000000-0000-4000-8000-000000000001',
+  otherVersion: '50000000-0000-4000-8000-000000000002',
+  template: '60000000-0000-4000-8000-000000000001',
+  revision: '70000000-0000-4000-8000-000000000001',
+  otherRevision: '70000000-0000-4000-8000-000000000002',
+  savedVersion: '80000000-0000-4000-8000-000000000001',
+  nextRevision: '90000000-0000-4000-8000-000000000001',
+  latestRevision: '90000000-0000-4000-8000-000000000002',
+  finalRevision: '90000000-0000-4000-8000-000000000003',
+}
+
+function baseDefinition(): VersionedAnswerDefinition {
+  return {
+    default_options: [
+      { id: ID.d1, label: 'Conforme', outcome: 'favorable', credit: 'full' },
+      { id: ID.d2, label: 'No conforme', outcome: 'unfavorable', credit: 'zero' },
+      { id: ID.d3, label: 'No aplica', outcome: 'not_applicable', credit: 'excluded' },
+    ],
+    questions: [
+      { id: ID.q1, prompt: 'Extintor vigente', weight: 10 },
+      {
+        id: ID.q2,
+        prompt: 'Señalización',
+        weight: 5,
+        options: [
+          { id: ID.o1, label: 'Aplica', outcome: 'informative', credit: 'excluded' },
+          { id: ID.o2, label: 'No aplica', outcome: 'not_applicable', credit: 'excluded' },
+        ],
+      },
+    ],
+    audit: { enabled: true, passing_percent: 80 },
+  }
+}
+
+function draftVersion(overrides: Partial<VersionedTemplateVersion> = {}): VersionedTemplateVersion {
+  return {
+    id: ID.version,
+    templateId: ID.template,
+    version: 2,
+    title: 'Montacargas diario',
+    area: 'vehicles',
+    items: ['Extintor vigente', 'Señalización'],
+    publishedAt: null,
+    draftRevision: ID.revision,
+    definition: baseDefinition(),
+    ...overrides,
+  }
+}
+
+function publishedVersion(overrides: Partial<VersionedTemplateVersion> = {}): VersionedTemplateVersion {
+  return draftVersion({
+    title: 'Montacargas publicado',
+    publishedAt: '2026-12-09T10:00:00Z',
+    draftRevision: null,
+    ...overrides,
+  })
+}
+
+function savedFrom(
+  input: SaveVersionedTemplateDraftInput,
+  overrides: Partial<VersionedTemplateVersion> = {},
+): VersionedTemplateVersion {
+  return {
+    id: input.templateId === null ? ID.savedVersion : input.expectedVersionId,
+    templateId: input.templateId ?? ID.template,
+    version: input.templateId === null ? 1 : 2,
+    title: input.title,
+    area: input.area,
+    items: input.definition.questions.map((question) => question.prompt),
+    publishedAt: null,
+    draftRevision: ID.nextRevision,
+    definition: input.definition,
+    ...overrides,
+  }
+}
+
+function fakeClient(overrides: Partial<VersionedTemplatesClient> = {}): VersionedTemplatesClient {
+  return {
+    read: vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null }),
+    saveDraft: vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input),
+    })),
+    ...overrides,
+  }
+}
+
+function optionSet(legend: string) {
+  return screen.getByRole('group', { name: legend })
+}
+
+function optionField(_legend: string, set: HTMLElement, index: number) {
+  return within(set).getByRole('group', { name: `Respuesta ${index}` })
+}
+
+describe('VersionedTemplateEditor', () => {
+  it('creates a new draft with exact adapter input, stable option ids and a returned revision for the next save', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input),
+    }))
+    const client = fakeClient({ saveDraft })
+    const user = userEvent.setup()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    expect(screen.getByRole('form', { name: 'Borrador de checklist versionada' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /publicar/i })).not.toBeInTheDocument()
+    expect(screen.getByText('La publicación de esta versión todavía no está disponible.')).toBeInTheDocument()
+
+    const title = screen.getByLabelText('Título')
+    const area = screen.getByLabelText('Área')
+    await user.type(title, 'Montacargas diario')
+    await user.selectOptions(area, 'premises')
+
+    const defaults = optionSet('Respuestas predeterminadas')
+    const defaultOne = optionField('Respuesta 1', defaults, 1)
+    await user.clear(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'))
+    await user.type(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'), 'Óptimo')
+    const outcomeOne = within(defaultOne).getByLabelText('Tipo de respuesta 1')
+    expect(within(outcomeOne).getAllByRole('option').map((entry) => entry.textContent))
+      .toEqual(['Favorable', 'Desfavorable', 'No aplica', 'Informativa'])
+    expect(outcomeOne).toHaveValue('favorable')
+    await user.selectOptions(outcomeOne, 'informative')
+    const fullCredit = within(defaultOne).getByLabelText('Otorga puntaje completo a la respuesta 1')
+    expect(fullCredit).not.toBeChecked()
+    await user.click(fullCredit)
+    expect(fullCredit).toBeChecked()
+
+    await user.click(within(defaults).getByRole('button', { name: 'Agregar respuesta' }))
+    const defaultFour = optionField('Respuesta 4', defaults, 4)
+    await user.type(within(defaultFour).getByLabelText('Etiqueta de la respuesta 4'), 'Aplica')
+    expect(within(defaultFour).getByLabelText('Tipo de respuesta 4')).toHaveValue('informative')
+    expect(within(defaultFour).getByLabelText('Otorga puntaje completo a la respuesta 4')).not.toBeChecked()
+
+    const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
+    await user.type(within(questionOne).getByLabelText('Texto de la pregunta 1'), 'Extintor vigente')
+    expect(within(questionOne).getByLabelText('Puntaje de la pregunta 1')).toBeDisabled()
+    const auditToggle = screen.getByLabelText('Activar auditoría')
+    expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeDisabled()
+    await user.click(auditToggle)
+    expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeEnabled()
+    await user.type(screen.getByLabelText('Umbral de aprobación (%)'), '80')
+    const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
+    expect(weightOne).toBeEnabled()
+    await user.clear(weightOne)
+    await user.type(weightOne, '10')
+
+    await user.click(screen.getByRole('button', { name: 'Agregar pregunta' }))
+    const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
+    await user.type(within(questionTwo).getByLabelText('Texto de la pregunta 2'), 'Señalización')
+    const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
+    await user.clear(weightTwo)
+    await user.type(weightTwo, '5')
+    await user.selectOptions(within(questionTwo).getByLabelText('Respuestas de la pregunta 2'), 'custom')
+    const customTwo = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
+    const customOne = optionField('Respuesta 1', customTwo, 1)
+    const overrideLabel = within(customOne).getByLabelText('Etiqueta de la respuesta 1')
+    await user.clear(overrideLabel)
+    await user.type(overrideLabel, 'Señalización visible')
+    expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Óptimo')
+
+    await user.click(screen.getByRole('button', { name: 'Subir pregunta 2' }))
+    expect(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'))
+      .toHaveValue('Señalización')
+    expect(within(screen.getByRole('group', { name: 'Pregunta 2' })).getByLabelText('Texto de la pregunta 2'))
+      .toHaveValue('Extintor vigente')
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    if (firstInput.templateId !== null) throw new Error('Expected a create input.')
+    expect(firstInput.creationKey).toMatch(UUID_PATTERN)
+    expect(firstInput.title).toBe('Montacargas diario')
+    expect(firstInput.area).toBe('premises')
+    const definition = firstInput.definition
+    expect(definition.default_options).toHaveLength(4)
+    expect(definition.default_options.slice(0, 3)).toMatchObject([
+      { label: 'Óptimo', outcome: 'informative', credit: 'full' },
+      { label: 'No conforme', outcome: 'unfavorable', credit: 'zero' },
+      { label: 'No aplica', outcome: 'not_applicable', credit: 'excluded' },
+    ])
+    for (const option of definition.default_options) expect(option.id).toMatch(UUID_PATTERN)
+    expect(new Set(definition.default_options.map((option) => option.id)).size).toBe(4)
+    expect(definition.default_options[3]).toMatchObject({ label: 'Aplica', outcome: 'informative', credit: 'excluded' })
+    expect(definition.questions).toHaveLength(2)
+    expect(definition.questions[0]).toMatchObject({ prompt: 'Señalización', weight: 5 })
+    expect(definition.questions[0].id).toMatch(UUID_PATTERN)
+    expect(definition.questions[0].options).toHaveLength(4)
+    expect(definition.questions[0].options?.[0]).toEqual({
+      ...definition.default_options[0], label: 'Señalización visible',
+    })
+    expect(definition.questions[1]).toMatchObject({ prompt: 'Extintor vigente', weight: 10 })
+    expect(definition.questions[1].id).toMatch(UUID_PATTERN)
+    expect('options' in definition.questions[1]).toBe(false)
+    expect(definition.audit).toEqual({ enabled: true, passing_percent: 80 })
+
+    await user.clear(screen.getByLabelText('Título'))
+    await user.type(screen.getByLabelText('Título'), 'Montacargas revisado')
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+    expect(saveDraft.mock.calls[1][0]).toEqual({
+      templateId: ID.template,
+      expectedVersionId: ID.savedVersion,
+      expectedDraftRevision: ID.nextRevision,
+      title: 'Montacargas revisado',
+      area: 'premises',
+      definition,
+    })
+  })
+
+  it('keeps inherited and cloned override sets on an existing draft and uses each returned revision', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input, { version: 2 }),
+    }))
+    const client = fakeClient({ saveDraft })
+    const user = userEvent.setup()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
+
+    const defaults = optionSet('Respuestas predeterminadas')
+    const defaultOne = optionField('Respuesta 1', defaults, 1)
+    const defaultLabel = within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')
+    await user.clear(defaultLabel)
+    await user.type(defaultLabel, 'Conforme total')
+    expect(within(defaultOne).getByLabelText('Tipo de respuesta 1')).toHaveValue('favorable')
+
+    const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
+    const modeOne = within(questionOne).getByLabelText('Respuestas de la pregunta 1')
+    expect(modeOne).toHaveValue('inherit')
+    expect(within(questionOne).queryByRole('group', { name: 'Respuestas propias de la pregunta 1' }))
+      .not.toBeInTheDocument()
+    await user.selectOptions(modeOne, 'custom')
+    const clonedOne = within(questionOne).getByRole('group', { name: 'Respuestas propias de la pregunta 1' })
+    expect(within(optionField('Respuesta 1', clonedOne, 1)).getByLabelText('Etiqueta de la respuesta 1'))
+      .toHaveValue('Conforme total')
+    await user.selectOptions(modeOne, 'inherit')
+    expect(within(questionOne).queryByRole('group', { name: 'Respuestas propias de la pregunta 1' }))
+      .not.toBeInTheDocument()
+
+    const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
+    expect(within(questionTwo).getByLabelText('Respuestas de la pregunta 2')).toHaveValue('custom')
+    const overrideSet = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
+    const overrideOne = optionField('Respuesta 1', overrideSet, 1)
+    const overrideLabel = within(overrideOne).getByLabelText('Etiqueta de la respuesta 1')
+    await user.clear(overrideLabel)
+    await user.type(overrideLabel, 'Aplica con evidencia')
+    const overrideCredit = within(overrideOne).getByLabelText('Otorga puntaje completo a la respuesta 1')
+    expect(overrideCredit).not.toBeChecked()
+    await user.click(overrideCredit)
+    expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Conforme total')
+
+    const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
+    await user.clear(weightOne)
+    await user.type(weightOne, '12')
+    const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
+    await user.clear(weightTwo)
+    await user.type(weightTwo, '7')
+    const threshold = screen.getByLabelText('Umbral de aprobación (%)')
+    await user.clear(threshold)
+    await user.type(threshold, '75.5')
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    expect(firstInput).toEqual({
+      templateId: ID.template,
+      expectedVersionId: ID.version,
+      expectedDraftRevision: ID.revision,
+      title: 'Montacargas diario',
+      area: 'vehicles',
+      definition: {
+        default_options: [
+          { id: ID.d1, label: 'Conforme total', outcome: 'favorable', credit: 'full' },
+          { id: ID.d2, label: 'No conforme', outcome: 'unfavorable', credit: 'zero' },
+          { id: ID.d3, label: 'No aplica', outcome: 'not_applicable', credit: 'excluded' },
+        ],
+        questions: [
+          { id: ID.q1, prompt: 'Extintor vigente', weight: 12 },
+          {
+            id: ID.q2,
+            prompt: 'Señalización',
+            weight: 7,
+            options: [
+              { id: ID.o1, label: 'Aplica con evidencia', outcome: 'informative', credit: 'full' },
+              { id: ID.o2, label: 'No aplica', outcome: 'not_applicable', credit: 'excluded' },
+            ],
+          },
+        ],
+        audit: { enabled: true, passing_percent: 75.5 },
+      },
+    })
+    if (firstInput.templateId === null) throw new Error('Expected an update input.')
+    expect('options' in firstInput.definition.questions[0]).toBe(false)
+
+    await user.click(screen.getByLabelText('Activar auditoría'))
+    expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeDisabled()
+    expect(weightOne).toHaveValue(12)
+    expect(weightTwo).toHaveValue(7)
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+    expect(saveDraft.mock.calls[1][0]).toMatchObject({
+      templateId: ID.template,
+      expectedVersionId: ID.version,
+      expectedDraftRevision: ID.nextRevision,
+      definition: {
+        questions: [
+          { id: ID.q1, weight: 12 },
+          { id: ID.q2, weight: 7 },
+        ],
+        audit: { enabled: false, passing_percent: null },
+      },
+    })
+    expect(saveDraft.mock.calls[1][0].definition.questions[0]).not.toHaveProperty('options')
+  })
+
+  it('clones a published version with a null revision token and offers reload-to-list on conflict', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+      .mockResolvedValue({ ok: false, reason: 'stale' })
+    const client = fakeClient({ saveDraft })
+    const onReloadToList = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <VersionedTemplateEditor
+        client={client}
+        initial={{ kind: 'clone', version: publishedVersion() }}
+        onReloadToList={onReloadToList}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft.mock.calls[0][0]).toEqual({
+      templateId: ID.template,
+      expectedVersionId: ID.version,
+      expectedDraftRevision: null,
+      title: 'Montacargas publicado',
+      area: 'vehicles',
+      definition: baseDefinition(),
+    })
+    expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Título')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Reintentar guardado' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Leer versión guardada' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Borrador guardado: v2.')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Recargar lista' }))
+    expect(onReloadToList).toHaveBeenCalledTimes(1)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it('freezes an uncertain create, blocks editing, and manually retries the exact same request', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockImplementationOnce(async (input) => ({ ok: true as const, data: savedFrom(input) }))
+      .mockImplementation(async (input) => ({
+        ok: true as const, data: savedFrom(input, { draftRevision: ID.finalRevision }),
+      }))
+    const client = fakeClient({ saveDraft })
+    const user = userEvent.setup()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    await user.type(screen.getByLabelText('Título'), 'Montacargas')
+    await user.type(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'), 'Extintor')
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/creación del borrador/i)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    if (firstInput.templateId !== null) throw new Error('Expected a create input.')
+    expect(firstInput.creationKey).toMatch(UUID_PATTERN)
+    expect(screen.getByLabelText('Título')).toBeDisabled()
+    expect(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'))
+      .toBeDisabled()
+    expect(within(optionSet('Respuestas predeterminadas')).getByLabelText('Etiqueta de la respuesta 1'))
+      .toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reintentar guardado' })).toBeEnabled()
+    expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+    await Promise.resolve()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar guardado' }))
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+    expect(saveDraft.mock.calls[1][0]).toBe(firstInput)
+    expect(saveDraft.mock.calls[1][0]).toEqual(firstInput)
+    expect(screen.getByLabelText('Título')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Reintentar guardado' })).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText('Título'), ' revisado')
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(3))
+    expect(saveDraft.mock.calls[2][0]).toEqual({
+      templateId: ID.template,
+      expectedVersionId: ID.savedVersion,
+      expectedDraftRevision: ID.nextRevision,
+      title: 'Montacargas revisado',
+      area: 'vehicles',
+      definition: firstInput.definition,
+    })
+  })
+
+  it('keeps one synchronous in-flight lock across rapid submits', async () => {
+    let finish: (result: VersionedTemplatesResult<VersionedTemplateVersion>) => void = () => {}
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>(
+      () => new Promise((resolve) => { finish = resolve }),
+    )
+    const client = fakeClient({ saveDraft })
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
+
+    const form = screen.getByRole('form', { name: 'Borrador de checklist versionada' })
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Guardando…' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('Guardando borrador…')
+    expect(screen.getByLabelText('Título')).toBeDisabled()
+
+    const input = saveDraft.mock.calls[0][0]
+    await act(async () => {
+      finish({ ok: true, data: savedFrom(input, { version: 2 }) })
+    })
+    expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Título')).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+  })
+
+  it.each(['stale', 'unconfirmed'] as const)(
+    'does not re-POST a %s existing write and recovers through an authoritative read revision',
+    async (reason) => {
+      const latest = draftVersion({
+        title: 'Montacargas del servidor',
+        draftRevision: ID.latestRevision,
+        definition: baseDefinition(),
+      })
+      const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: latest })
+      const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+        .mockResolvedValueOnce({ ok: false, reason })
+        .mockImplementation(async (input) => ({ ok: true as const, data: savedFrom(input, { version: 2 }) }))
+      const client = fakeClient({ read, saveDraft })
+      const user = userEvent.setup()
+      render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
+
+      const title = screen.getByLabelText('Título')
+      await user.clear(title)
+      await user.type(title, 'Cambio local')
+      await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+      expect(title).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+      expect(read).not.toHaveBeenCalled()
+      await Promise.resolve()
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole('button', { name: 'Leer versión guardada' }))
+      expect(await screen.findByText(/Versión actualizada desde el servidor: v2/)).toBeInTheDocument()
+      expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Título')).toHaveValue('Montacargas del servidor')
+      expect(screen.getByLabelText('Título')).toBeEnabled()
+      expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+
+      const updatedTitle = screen.getByLabelText('Título')
+      await user.clear(updatedTitle)
+      await user.type(updatedTitle, 'Montacargas tras leer')
+      await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+      expect(saveDraft.mock.calls[1][0]).toEqual({
+        templateId: ID.template,
+        expectedVersionId: ID.version,
+        expectedDraftRevision: ID.latestRevision,
+        title: 'Montacargas tras leer',
+        area: 'vehicles',
+        definition: latest.definition,
+      })
+      expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    },
+  )
+
+  it('flushes pending responses when the injected source or key changes', async () => {
+    let finish: (result: VersionedTemplatesResult<VersionedTemplateVersion>) => void = () => {}
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+      .mockImplementation(async (input) => ({ ok: true as const, data: savedFrom(input) }))
+    const client = fakeClient({ saveDraft })
+    const other = draftVersion({
+      id: ID.otherVersion,
+      version: 3,
+      title: 'Checklist otra fuente',
+      draftRevision: ID.otherRevision,
+      definition: baseDefinition(),
+    })
+    const user = userEvent.setup()
+    const view = render(
+      <VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} sourceKey="usuario-a" />,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const oldInput = saveDraft.mock.calls[0][0]
+    view.rerender(
+      <VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: other }} sourceKey="usuario-b" />,
+    )
+    expect(screen.getByLabelText('Título')).toHaveValue('Checklist otra fuente')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+
+    await act(async () => {
+      finish({
+        ok: true,
+        data: savedFrom(oldInput, { id: ID.version, version: 9, title: 'Respuesta atrasada' }),
+      })
+    })
+    expect(screen.getByLabelText('Título')).toHaveValue('Checklist otra fuente')
+    expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
+    expect(saveDraft.mock.calls[1][0]).toMatchObject({
+      templateId: ID.template,
+      expectedVersionId: ID.otherVersion,
+      expectedDraftRevision: ID.otherRevision,
+      title: 'Checklist otra fuente',
+    })
+  })
+
+  it('renders labeled groups, responsive fields and truthful status without a publish action', () => {
+    const client = fakeClient()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    expect(screen.getByRole('form', { name: 'Borrador de checklist versionada' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Respuestas predeterminadas' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Pregunta 1' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Auditoría' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Título')).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+    expect(screen.getByLabelText('Área')).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+    expect(screen.getByLabelText('Umbral de aprobación (%)')).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+    expect(screen.getByLabelText('Texto de la pregunta 1')).toHaveClass('min-h-11', 'w-full', 'min-w-0')
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /publicar/i })).not.toBeInTheDocument()
+    expect(screen.getByText('La publicación de esta versión todavía no está disponible.')).toBeInTheDocument()
+  })
+})
