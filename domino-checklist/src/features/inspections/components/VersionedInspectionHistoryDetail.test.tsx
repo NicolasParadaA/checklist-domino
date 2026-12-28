@@ -11,6 +11,7 @@ import type {
 } from '../api/versionedInspectionHistoryClient'
 import { createVersionedInspectionHistoryClient } from '../api/versionedInspectionHistoryClient'
 import type { VersionedAuditResult, VersionedStoredAnswer } from '../api/versionedInspectionSnapshot'
+import { formatSantiagoDateTime } from '../model/historyCalendar'
 import { VersionedInspectionHistoryDetail } from './VersionedInspectionHistoryDetail'
 
 const worker = '44444444-4444-4444-8444-444444444444'
@@ -148,10 +149,12 @@ function v2WithAudit(
   return { ...v2Attempt, title, auditResult }
 }
 
-function auditValue(label: string) {
-  return within(screen.getByRole('region', { name: 'Auditoría' }))
+function auditValue(label: string): HTMLElement {
+  const value = within(screen.getByRole('region', { name: 'Auditoría' }))
     .getByText(label, { selector: 'dt' })
     .nextElementSibling
+  if (!(value instanceof HTMLElement)) throw new Error(`Missing audit value for ${label}`)
+  return value
 }
 
 function deferred<T>() {
@@ -218,20 +221,36 @@ describe('versioned inspection history detail', () => {
     expect(url.pathname).toBe('/rest/v1/rpc/checklist_inspection_history_v2')
     expect(url.searchParams.get('attempt_id')).toBe(`eq.${idA}`)
     expect(url.searchParams.get('limit')).toBe('2')
-    expect(screen.getByText('Área: Vehículos')).toBeInTheDocument()
-    expect(screen.getByText('Intento: 1')).toBeInTheDocument()
-    expect(screen.getByText('Versión de la plantilla: v3')).toBeInTheDocument()
-    expect(screen.getByText(`Autor: ${worker}`)).toBeInTheDocument()
-    expect(screen.getByText(/Enviada: .*12:00.*Santiago/)).toBeInTheDocument()
+    const article = screen.getByRole('article')
+    expect(article).toHaveClass('mx-auto', 'w-full', 'max-w-3xl')
+    expect(article).not.toHaveClass('rounded-2xl')
+    expect(screen.getByText('Solo lectura · Admin')).toBeInTheDocument()
+    expect(screen.getByText('Vehículos · v3 · Intento 1')).toBeInTheDocument()
+    const santiago = formatSantiagoDateTime(v1Attempt.submittedAt)
+    const metadata = screen.getByText(new RegExp(`^Autor: ${worker} · Enviada: .* \\(Santiago\\)$`))
+    expect(metadata).toHaveTextContent(`Enviada: ${santiago} (Santiago)`)
+    const sentTime = screen.getByText(santiago, { selector: 'time' })
+    expect(sentTime).toHaveAttribute('dateTime', v1Attempt.submittedAt)
+    expect(sentTime.closest('p')).toHaveClass('border-green-300', 'bg-green-50')
+    const items = within(screen.getByRole('list')).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveClass('rounded-xl', 'bg-white', 'border-slate-200')
+    expect(within(items[0]).getByText('Baliza')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Conforme')).toBeInTheDocument()
+    expect(items[0]).not.toHaveTextContent('Observación registrada')
+    expect(within(items[1]).getByText('Freno')).toBeInTheDocument()
+    expect(within(items[1]).getByText('No conforme')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Observación registrada')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Ajustar freno')).toBeInTheDocument()
     expect(screen.getByText('Baliza: Conforme')).toBeInTheDocument()
     expect(screen.getByText('Freno: No conforme')).toBeInTheDocument()
-    expect(screen.getByText('Observación: Ajustar freno')).toBeInTheDocument()
     expect(screen.queryByText(/Observación: null/)).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Resultado de la inspección' }))
       .not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Auditoría' })).not.toBeInTheDocument()
     expect(screen.queryByRole('form')).not.toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
@@ -249,20 +268,30 @@ describe('versioned inspection history detail', () => {
     expect(url.pathname).toBe('/rest/v1/rpc/checklist_inspection_history_v2')
     expect(url.searchParams.get('attempt_id')).toBe(`eq.${idB}`)
     expect(url.searchParams.get('limit')).toBe('2')
-    expect(screen.getByText('Área: Vehículos')).toBeInTheDocument()
-    expect(screen.getByText('Intento: 2')).toBeInTheDocument()
-    expect(screen.getByText('Versión de la plantilla: v4')).toBeInTheDocument()
-    expect(screen.getByText(`Autor: ${worker}`)).toBeInTheDocument()
-    expect(screen.getByText(/Enviada: .*13:00.*Santiago/)).toBeInTheDocument()
+    expect(screen.getByText('Solo lectura · Admin')).toBeInTheDocument()
+    expect(screen.getByText('Vehículos · v4 · Intento 2')).toBeInTheDocument()
+    const santiago = formatSantiagoDateTime(v2Attempt.submittedAt)
+    const metadata = screen.getByText(new RegExp(`^Autor: ${worker} · Enviada: .* \\(Santiago\\)$`))
+    expect(metadata).toHaveTextContent(`Enviada: ${santiago} (Santiago)`)
+    const sentTime = screen.getByText(santiago, { selector: 'time' })
+    expect(sentTime).toHaveAttribute('dateTime', v2Attempt.submittedAt)
+    expect(sentTime.closest('p')).toHaveClass('border-green-300', 'bg-green-50')
 
     const items = within(
       screen.getByRole('region', { name: 'Resultado de la inspección' }),
     ).getAllByRole('listitem')
     expect(items).toHaveLength(2)
-    expect(items[0]).toHaveTextContent('¿Extintor vigente?: Conforme')
-    expect(items[0]).not.toHaveTextContent('Observación')
-    expect(items[1]).toHaveTextContent('Señalización: No aplica')
-    expect(items[1]).toHaveTextContent('Observación: Salida bloqueada')
+    expect(items[0]).toHaveClass('rounded-xl', 'bg-white', 'border-slate-200')
+    expect(within(items[0]).getByText('¿Extintor vigente?')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Conforme')).toBeInTheDocument()
+    expect(items[0]).not.toHaveTextContent('Observación registrada')
+    expect(within(items[0]).getByText('Conforme').closest('div'))
+      .toHaveClass('border-blue-700', 'bg-blue-50')
+    expect(within(items[1]).getByText('Señalización')).toBeInTheDocument()
+    expect(within(items[1]).getByText('No aplica')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Observación registrada')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Salida bloqueada')).toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
 
     const audit = screen.getByRole('region', { name: 'Auditoría' })
     expect(audit).toHaveTextContent('Auditoría desactivada.')
@@ -298,6 +327,8 @@ describe('versioned inspection history detail', () => {
     expect(auditValue('Umbral de aprobación')).toHaveTextContent(/^75\s*%$/)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^Sin porcentaje$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^Sin veredicto$/)
+    expect(within(auditValue('Resultado')).getByText('Sin veredicto'))
+      .toHaveClass('bg-slate-200', 'text-slate-600')
     const audit = screen.getByRole('region', { name: 'Auditoría' })
     expect(audit).not.toHaveTextContent('Auditoría desactivada')
     expect(audit).not.toHaveTextContent(/\bNo aprobado\b/)
@@ -324,6 +355,8 @@ describe('versioned inspection history detail', () => {
     expect(auditValue('Umbral de aprobación')).toHaveTextContent(/^66,67\s*%$/)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^66,67\s*%$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^No aprobado$/)
+    expect(within(auditValue('Resultado')).getByText('No aprobado'))
+      .toHaveClass('bg-red-100', 'text-red-800')
     expect(within(screen.getByRole('region', { name: 'Auditoría' }))
       .getByText(/no se recalculan/i)).toBeInTheDocument()
   })
@@ -347,6 +380,8 @@ describe('versioned inspection history detail', () => {
     expect(auditValue('Puntaje')).toHaveTextContent(/^50\s*\/\s*100$/)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^50\s*%$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^Aprobado$/)
+    expect(within(auditValue('Resultado')).getByText('Aprobado'))
+      .toHaveClass('bg-green-100', 'text-green-900')
     expect(within(screen.getByRole('region', { name: 'Auditoría' }))
       .queryByText('No aprobado')).not.toBeInTheDocument()
   })
@@ -362,7 +397,7 @@ describe('versioned inspection history detail', () => {
 
     expect(read).toHaveBeenCalledExactlyOnceWith(idB)
     expect(screen.getByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
-    expect(screen.getByText('Señalización: No aplica')).toBeInTheDocument()
+    expect(screen.getByText('No aplica')).toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
@@ -437,7 +472,7 @@ describe('versioned inspection history detail', () => {
 
     await act(async () => retry.resolve({ ok: true, data: v2Attempt }))
     expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
-    expect(screen.getByText('Señalización: No aplica')).toBeInTheDocument()
+    expect(screen.getByText('No aplica')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reintentar' })).not.toBeInTheDocument()
   })
 
@@ -468,7 +503,7 @@ describe('versioned inspection history detail', () => {
 
     await act(async () => next.resolve({ ok: true, data: v2Attempt }))
     expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
-    expect(screen.getByText('Señalización: No aplica')).toBeInTheDocument()
+    expect(screen.getByText('No aplica')).toBeInTheDocument()
   })
 
   it('ignores a late response for a previously requested attempt', async () => {
@@ -484,7 +519,7 @@ describe('versioned inspection history detail', () => {
 
     await act(async () => second.resolve({ ok: true, data: v1Variant(idB, 'Bodega') }))
     expect(await screen.findByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
-    expect(screen.getByText('Observación: Revisar Bodega')).toBeInTheDocument()
+    expect(screen.getByText('Revisar Bodega')).toBeInTheDocument()
 
     await act(async () => first.resolve({ ok: true, data: v1Attempt }))
     expect(screen.getByRole('heading', { name: 'Bodega' })).toBeInTheDocument()

@@ -30,8 +30,12 @@ function readOnlyAudit() {
   return screen.getByRole('region', { name: 'Auditoría' })
 }
 
-function auditValue(label: string) {
-  return within(readOnlyAudit()).getByText(label, { selector: 'dt' }).nextElementSibling
+function auditValue(label: string): HTMLElement {
+  const value = within(readOnlyAudit())
+    .getByText(label, { selector: 'dt' })
+    .nextElementSibling
+  if (!(value instanceof HTMLElement)) throw new Error(`Missing audit value for ${label}`)
+  return value
 }
 
 function expectReadOnlyAndWrapping() {
@@ -54,10 +58,17 @@ describe('versioned inspection result view', () => {
     const list = screen.getByRole('list')
     const items = within(list).getAllByRole('listitem')
     expect(items).toHaveLength(2)
-    expect(items[0]).toHaveTextContent('¿Extintor vigente?: Conforme')
-    expect(items[0]).not.toHaveTextContent('Observación')
-    expect(items[1]).toHaveTextContent('Señalización: No aplica')
-    expect(items[1]).toHaveTextContent('Observación: Falta señalización en pasillo')
+    expect(items[0]).toHaveClass('rounded-xl', 'bg-white', 'border-slate-200')
+    expect(within(items[0]).getByText('¿Extintor vigente?')).toBeInTheDocument()
+    expect(within(items[0]).getByText('Conforme')).toBeInTheDocument()
+    expect(items[0]).not.toHaveTextContent('Observación registrada')
+    const selectedTile = within(items[0]).getByText('Conforme').closest('div')
+    expect(selectedTile).toHaveClass('border-blue-700', 'bg-blue-50')
+    expect(within(items[1]).getByText('Señalización')).toBeInTheDocument()
+    expect(within(items[1]).getByText('No aplica')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Observación registrada')).toBeInTheDocument()
+    expect(within(items[1]).getByText('Falta señalización en pasillo'))
+      .toHaveClass('rounded-lg', 'border-slate-200', 'bg-slate-50')
     expectReadOnlyAndWrapping()
   })
 
@@ -65,6 +76,8 @@ describe('versioned inspection result view', () => {
     render(<VersionedInspectionResult answers={answers} auditResult={null} />)
 
     const audit = readOnlyAudit()
+    expect(audit).toHaveClass('rounded-xl', 'border-slate-200', 'bg-white')
+    expect(within(audit).getByRole('heading', { name: 'Auditoría' })).toBeInTheDocument()
     expect(audit).toHaveTextContent('Auditoría desactivada.')
     expect(audit).not.toHaveTextContent('Puntaje')
     expect(audit).not.toHaveTextContent('Umbral de aprobación')
@@ -90,6 +103,8 @@ describe('versioned inspection result view', () => {
     expect(auditValue('Umbral de aprobación')).toHaveTextContent(/^80\s*%$/)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^75\s*%$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^No aprobado$/)
+    expect(within(auditValue('Resultado')).getByText('No aprobado'))
+      .toHaveClass('bg-red-100', 'text-red-800')
     expect(within(readOnlyAudit()).queryByText(/^Aprobado$/)).not.toBeInTheDocument()
     expect(within(readOnlyAudit()).getByText(/no se recalculan/i)).toBeInTheDocument()
     expectReadOnlyAndWrapping()
@@ -109,6 +124,8 @@ describe('versioned inspection result view', () => {
     expect(auditValue('Umbral de aprobación')).toHaveTextContent(/^75\s*%$/)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^Sin porcentaje$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^Sin veredicto$/)
+    expect(within(auditValue('Resultado')).getByText('Sin veredicto'))
+      .toHaveClass('bg-slate-200', 'text-slate-600')
     const auditRegion = readOnlyAudit()
     expect(auditRegion).not.toHaveTextContent('Auditoría desactivada')
     expect(auditRegion).not.toHaveTextContent(/\bNo aprobado\b/)
@@ -145,6 +162,8 @@ describe('versioned inspection result view', () => {
     const { rerender } = render(<VersionedInspectionResult answers={answers} auditResult={audit} />)
     expect(auditValue('Porcentaje obtenido')).toHaveTextContent(/^33,33\s*%$/)
     expect(auditValue('Resultado')).toHaveTextContent(/^Aprobado$/)
+    expect(within(auditValue('Resultado')).getByText('Aprobado'))
+      .toHaveClass('bg-green-100', 'text-green-900')
 
     const divergent: VersionedAuditResult = {
       earned_points: 50,
