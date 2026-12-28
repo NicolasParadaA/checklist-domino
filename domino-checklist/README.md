@@ -193,6 +193,33 @@ En un proyecto nuevo, el envío y el historial requieren las migraciones
 [006](supabase/migrations/202612090006_inspection_history.sql), después de las anteriores.
 Comprobá cuáles faltan antes de aplicar cualquier migración. La aplicación no las ejecuta.
 
+## Respuestas configurables y auditoría opcional (v2, opt-in)
+
+Las versiones v2 permiten definir por plantilla las opciones de respuesta (conjunto
+predeterminado y ajustes por pregunta) y, opcionalmente, activar auditoría con puntaje
+entero por pregunta y porcentaje mínimo de aprobación. El servidor conserva la
+definición en una tabla privada ligada a la versión y decide el resultado de auditoría
+al guardar el primer envío válido; la interfaz muestra el porcentaje, veredicto,
+puntajes y etiquetas almacenados sin recalcularlos. Las inspecciones v1 conservan sus
+respuestas posicionales y su porcentaje de cumplimiento separado de las auditorías v2.
+
+La administración v2 se compone solo cuando la aplicación recibe explícitamente las
+opciones `versionedAdministration: true` y `versionedInspections: true` al crear sus
+servicios; no hay variable de entorno ni activación automática. Sin esas opciones, las
+rutas de plantillas, asignaciones, bandeja e historial siguen usando únicamente los
+contratos v1. Con la administración v2 activa, `/checklists` descubre el esquema de
+cada versión y publica solo borradores v2 con su revisión esperada; `/asignaciones`
+ofrece únicamente versiones v2 publicadas y crea asignaciones idempotentes por clave
+para que un reintento manual no duplique una asignación ya confirmada. Las versiones v1
+se muestran como solo lectura en el panel v2 y no se publican ni asignan por esa vía.
+
+Requiere aplicar, con autorización explícita separada, las migraciones
+[007](supabase/migrations/202612090007_checklist_answer_models.sql) a
+[015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql), además
+de las migraciones 001–006. **Estas migraciones v2 son locales y no se aplicaron al
+proyecto demo alojado en Supabase**: hasta aplicarlas y habilitar la composición opt-in,
+la aplicación desplegada continúa solo con v1. La aplicación no ejecuta migraciones.
+
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
@@ -214,7 +241,7 @@ Los controles operativos se limitan a lo que admite el backend actual.
 | --- | --- |
 | Sucursales y métricas por sucursal | Asociar sucursales con usuarios, plantillas y asignaciones; definir permisos por sitio. |
 | Editor avanzado | Definir persistencia y versionado de secciones, descripción y reglas por ítem. Adaptar la vista previa al mismo modelo. |
-| «No aplica», fotos y evidencia | Ampliar las reglas de respuesta, validación y almacenamiento por ítem o inspección. |
+| Fotos y evidencia | Ampliar las reglas de respuesta, validación y almacenamiento por ítem o inspección. Las respuestas configurables y «No aplica» ya se admiten en versiones v2 opt-in. |
 | Borradores de inspección y «Seguir después» | Definir guardado y reanudación sin reemplazar una inspección enviada ni su versión fijada. |
 | Hallazgos, planes de acción, documentos y configuración | Implementar datos, acciones y permisos. Definir metas y comparaciones antes de mostrar indicadores. |
 | Nombres de trabajadores en el historial | Resolver cómo leer rótulos sin exponer datos de cuentas a roles no autorizados. Por ahora el historial muestra el identificador. |
