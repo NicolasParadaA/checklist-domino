@@ -25,3 +25,25 @@ export {
   type SubmitInspectionInput,
   type SubmittedInspection,
 } from './api/inspectionsClient'
+export {
+  createVersionedInspectionsClient,
+  type VersionedInspectionAnswerInput,
+  type VersionedInspectionOption,
+  type VersionedInspectionQuestion,
+  type VersionedInspectionsClient,
+  type VersionedInspectionsFailureReason,
+  type VersionedInspectionsResult,
+  type VersionedOpenedInspection,
+  type VersionedOpenedInspectionV1,
+  type VersionedOpenedInspectionV2,
+  type VersionedPendingAssignment,
+  type VersionedSubmittedInspection,
+  type VersionedSubmitInspectionInput,
+} from './api/versionedInspectionsClient'
+export {
+  parseVersionedAuditResult,
+  parseVersionedStoredAnswer,
+  parseVersionedStoredAnswers,
+  type VersionedAuditResult,
+  type VersionedStoredAnswer,
+} from './api/versionedInspectionSnapshot'
