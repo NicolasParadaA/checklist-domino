@@ -54,6 +54,10 @@ type Source = {
   readonly client: VersionedInspectionSubmissionClient
 }
 
+type SubmissionState = Source & {
+  readonly phase: VersionedInspectionSubmissionPhase
+}
+
 type ReadMatch =
   | { readonly kind: 'confirmed'; readonly snapshot: VersionedOpenedInspectionV2 }
   | { readonly kind: 'pending' }
@@ -137,7 +141,7 @@ export function useVersionedInspectionSubmission({
 }): VersionedInspectionSubmissionController {
   const identity = assignmentIdentity(scopeKey, assignment)
   const initial = initialPhaseOf(assignment)
-  const [phase, setPhaseState] = useState<VersionedInspectionSubmissionPhase>(initial)
+  const [submission, setSubmission] = useState<SubmissionState>({ identity, client, phase: initial })
   const phaseRef = useRef<VersionedInspectionSubmissionPhase>(initial)
   const source = useRef<Source>({ identity, client })
   const session = useRef(0)
@@ -146,7 +150,7 @@ export function useVersionedInspectionSubmission({
 
   function setPhase(next: VersionedInspectionSubmissionPhase) {
     phaseRef.current = next
-    setPhaseState(next)
+    setSubmission((current) => ({ ...current, phase: next }))
   }
 
   useLayoutEffect(() => {
@@ -158,7 +162,7 @@ export function useVersionedInspectionSubmission({
     lock.current = null
     const next = initialPhaseOf(assignment)
     phaseRef.current = next
-    setPhaseState(next)
+    setSubmission({ identity, client, phase: next })
   }, [assignment, client, identity])
 
   useLayoutEffect(() => () => {
@@ -271,14 +275,18 @@ export function useVersionedInspectionSubmission({
     await readBack(token, current.reason, current.expectedAttemptId)
   }
 
-  const editable = phase.kind === 'editing'
-    || (phase.kind === 'rejected' && phase.reason === 'invalid')
+  // The first render for a new source must not expose the prior source's phase
+  // (for example a confirmed snapshot under another assignment's id).
+  const currentSource = submission.identity === identity && submission.client === client
+  const viewPhase = currentSource ? submission.phase : initial
+  const editable = viewPhase.kind === 'editing'
+    || (viewPhase.kind === 'rejected' && viewPhase.reason === 'invalid')
 
   return {
-    phase,
+    phase: viewPhase,
     editable,
     locked: !editable,
-    canRetryRead: phase.kind === 'uncertain',
+    canRetryRead: viewPhase.kind === 'uncertain',
     send,
     retryRead,
   }

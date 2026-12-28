@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import type { VersionedAuditResult, VersionedStoredAnswer } from '../api/versionedInspectionSnapshot'
@@ -697,6 +698,38 @@ it('does not expose an old confirmed snapshot after the scope, client, or assign
     client,
   })
   expect(result.current.phase).toEqual({ kind: 'editing' })
+})
+
+it('returns the pending assignment phase on the first commit after closing a confirmed snapshot', () => {
+  const snapshot = submitted()
+  const client = { open: vi.fn<Open>(), submit: vi.fn<Submit>() }
+  const commits: Array<{ assignmentId: string; phase: VersionedInspectionSubmissionPhase }> = []
+  const initial: Props = { scopeKey, assignment: snapshot, client }
+  const { result, rerender } = renderHook(
+    (props: Props) => {
+      const controller = useVersionedInspectionSubmission(props)
+      useLayoutEffect(() => {
+        commits.push({ assignmentId: props.assignment.id, phase: controller.phase })
+        // A consumer effect keyed only by assignment id must see the current phase now.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [props.assignment.id])
+      return controller
+    },
+    { initialProps: initial },
+  )
+
+  expect(commits).toEqual([{ assignmentId, phase: { kind: 'confirmed', snapshot } }])
+  commits.length = 0
+
+  rerender({
+    scopeKey,
+    assignment: unsent({ id: otherAssignmentId, templateVersionId: otherTemplateVersionId }),
+    client,
+  })
+
+  expect(commits).toEqual([{ assignmentId: otherAssignmentId, phase: { kind: 'editing' } }])
+  expect(result.current.phase).toEqual({ kind: 'editing' })
+  expect(result.current.editable).toBe(true)
 })
 
 it('starts no read-back for a send that settles after unmount', async () => {
