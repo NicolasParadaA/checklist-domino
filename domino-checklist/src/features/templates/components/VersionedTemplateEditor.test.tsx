@@ -667,6 +667,28 @@ describe('VersionedTemplateEditor', () => {
     expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
   })
 
+  it.each(['failed', 'missing'] as const)(
+    'does not offer a list reload after a %s authoritative read without a reload action',
+    async (state) => {
+      const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue(
+        state === 'failed' ? { ok: false, reason: 'unconfirmed' } : { ok: true, data: null },
+      )
+      const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockResolvedValue({ ok: false, reason: 'stale' })
+      render(<VersionedTemplateEditor client={fakeClient({ read, saveDraft })} initial={{ kind: 'draft', version: draftVersion() }} />)
+
+      fireEvent.submit(screen.getByRole('form', { name: 'Borrador de checklist versionada' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Leer versión guardada' }))
+      const failure = state === 'failed' ? /No pudimos leer la versión guardada/ : /La versión guardada ya no está disponible/
+      await screen.findByText(failure)
+      const alert = screen.getByRole('alert')
+      expect(alert).not.toHaveTextContent(/recarga la lista/i)
+      expect(within(alert).queryByRole('button', { name: 'Recargar lista' })).not.toBeInTheDocument()
+      expect(within(alert).getByRole('button', { name: 'Leer versión guardada' })).toBeEnabled()
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+      expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+    },
+  )
+
   it.each(['stale', 'unconfirmed'] as const)(
     'does not re-POST a %s existing write and recovers through an authoritative read revision',
     async (reason) => {

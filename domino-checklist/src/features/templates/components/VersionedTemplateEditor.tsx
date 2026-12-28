@@ -17,32 +17,37 @@ export type VersionedTemplateEditorProps = {
   readonly onReloadToList?: () => void
 }
 
-function blockedMessage(
-  blocked: 'create' | 'update',
-  canReadAuthoritative: boolean,
-  canReload: boolean,
-): string {
-  if (blocked === 'create') {
-    return canReload
-      ? 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado o recarga la lista.'
-      : 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado.'
-  }
-  const prefix = 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada; '
-  if (canReadAuthoritative && canReload) return `${prefix}lee la versión guardada o recarga la lista antes de continuar.`
-  if (canReadAuthoritative) return `${prefix}lee la versión guardada antes de continuar.`
-  if (canReload) return `${prefix}recarga la lista antes de continuar.`
-  return 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada para evitar sobrescribir cambios.'
+type RecoveryAction = {
+  readonly id: 'retry' | 'read' | 'reload'
+  readonly label: string
+  readonly instruction: string
+  readonly run: () => void
 }
 
-function failureMessage(notice: VersionedEditorNotice): string | null {
+function blockedMessage(blocked: 'create' | 'update', actions: readonly RecoveryAction[]): string {
+  const instruction = actions.map((action) => action.instruction).join(' o ')
+  if (blocked === 'create') {
+    return `No pudimos confirmar la creación del borrador. La edición está bloqueada; ${instruction}.`
+  }
+  const prefix = 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada'
+  return instruction === ''
+    ? `${prefix} para evitar sobrescribir cambios.`
+    : `${prefix}; ${instruction} antes de continuar.`
+}
+
+function failureMessage(notice: VersionedEditorNotice, canReload: boolean): string | null {
   if (notice.kind !== 'failure' || notice.reason === 'invalid-source') return null
   if (notice.reason === 'unauthorized') return 'No tienes permiso para administrar plantillas versionadas.'
   if (notice.reason === 'unsupported') return 'Guardar borradores versionados no está disponible en este proyecto.'
   if (notice.reason === 'invalid') {
     return 'El servidor rechazó los datos del borrador. Revisa los campos e inténtalo de nuevo.'
   }
-  if (notice.reason === 'read-failed') return 'No pudimos leer la versión guardada. Recarga la lista antes de continuar.'
-  return 'La versión guardada ya no está disponible. Recarga la lista.'
+  if (notice.reason === 'read-failed') {
+    return canReload
+      ? 'No pudimos leer la versión guardada. Recarga la lista antes de continuar.'
+      : 'No pudimos leer la versión guardada.'
+  }
+  return canReload ? 'La versión guardada ya no está disponible. Recarga la lista.' : 'La versión guardada ya no está disponible.'
 }
 
 export function VersionedTemplateEditor({
@@ -65,13 +70,25 @@ export function VersionedTemplateEditor({
     )
   }
 
-  const failure = notice ? failureMessage(notice) : null
-  const canReload = onReloadToList !== undefined
-  const blockText = blocked === null
-    ? null
-    : blockedMessage(blocked, editor.canReadAuthoritative, canReload)
-  const hasRecoveryActions = blocked === 'create' ||
-    (blocked === 'update' && (editor.canReadAuthoritative || canReload))
+  const recoveryActions: RecoveryAction[] = []
+  if (blocked === 'create') {
+    recoveryActions.push({
+      id: 'retry', label: 'Reintentar guardado', instruction: 'reintenta el mismo guardado',
+      run: () => void editor.retryCreate(),
+    })
+  } else if (blocked === 'update' && editor.canReadAuthoritative) {
+    recoveryActions.push({
+      id: 'read', label: 'Leer versión guardada', instruction: 'lee la versión guardada',
+      run: () => void editor.readAuthoritative(),
+    })
+  }
+  if (blocked !== null && onReloadToList) {
+    recoveryActions.push({
+      id: 'reload', label: 'Recargar lista', instruction: 'recarga la lista', run: onReloadToList,
+    })
+  }
+  const blockText = blocked === null ? null : blockedMessage(blocked, recoveryActions)
+  const failure = notice ? failureMessage(notice, recoveryActions.some((action) => action.id === 'reload')) : null
   const statusText = writing
     ? 'Guardando borrador…'
     : reading
@@ -117,37 +134,19 @@ export function VersionedTemplateEditor({
         >
           {blockText !== null && <p className="m-0 wrap-anywhere">{blockText}</p>}
           {failure !== null && <p className="m-0 wrap-anywhere">{failure}</p>}
-          {hasRecoveryActions && (
+          {recoveryActions.length > 0 && (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-              {blocked === 'create' && (
+              {recoveryActions.map((action) => (
                 <Button
+                  key={action.id}
                   type="button"
-                  label="Reintentar guardado"
+                  outlined={action.id !== 'retry'}
+                  label={action.label}
                   disabled={writing || reading}
-                  onClick={() => void editor.retryCreate()}
+                  onClick={action.run}
                   className="min-h-11 w-full sm:w-auto"
                 />
-              )}
-              {blocked === 'update' && editor.canReadAuthoritative && (
-                <Button
-                  type="button"
-                  outlined
-                  label="Leer versión guardada"
-                  disabled={writing || reading}
-                  onClick={() => void editor.readAuthoritative()}
-                  className="min-h-11 w-full sm:w-auto"
-                />
-              )}
-              {onReloadToList !== undefined && (
-                <Button
-                  type="button"
-                  outlined
-                  label="Recargar lista"
-                  disabled={writing || reading}
-                  onClick={onReloadToList}
-                  className="min-h-11 w-full sm:w-auto"
-                />
-              )}
+              ))}
             </div>
           )}
         </div>
