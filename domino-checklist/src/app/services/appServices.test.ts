@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import type { SupabaseConfig } from '../../shared/config/supabaseConfig'
-import { createAppServices } from './appServices'
+import { createAppServices, createDeployedAppServices } from './appServices'
 
 const config: SupabaseConfig = {
   url: 'https://demo-project.supabase.co',
@@ -156,6 +156,47 @@ describe('createAppServices', () => {
     await expect(services.versionedInspections?.history.list()).resolves.toEqual({ ok: true, data: [] })
     expect(factory).toHaveBeenCalledTimes(1)
     expect(backend.state.calls.rpc).toEqual([
+      { name: 'checklist_inspection_v2_pending', args: undefined },
+      { name: 'checklist_inspection_history_v2', args: { p_area: null, p_from: null, p_to: null, p_worker_id: null } },
+    ])
+  })
+})
+
+describe('createDeployedAppServices', () => {
+  it('composes both versioned lanes on one shared client without probing', async () => {
+    const backend = createBackend()
+    const factory = vi.fn(() => backend.client as unknown as SupabaseClient)
+    const services = createDeployedAppServices(config, factory)
+
+    expect(factory).toHaveBeenCalledExactlyOnceWith(config.url, config.publishableKey)
+    expect(backend.state.calls).toEqual({ signIn: [], signOut: 0, rpc: [], from: [] })
+    expect(services.auth).toBeDefined()
+    expect(services.templates).toBeDefined()
+    expect(services.assignments).toBeDefined()
+    expect(services.inspections).toBeDefined()
+    expect(services.inspectionHistory).toBeDefined()
+    expect(services.versionedInspections?.worker).toBeDefined()
+    expect(services.versionedInspections?.history).toBeDefined()
+    expect(services.versionedAdministration?.templates).toBeDefined()
+    expect(services.versionedAdministration?.assignments).toBeDefined()
+
+    await expect(services.versionedAdministration?.templates.list())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration?.assignments.listPublished())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration?.assignments.listWorkers())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedInspections?.worker.listPending())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedInspections?.history.list())
+      .resolves.toEqual({ ok: true, data: [] })
+
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(backend.state.calls.from).toEqual([])
+    expect(backend.state.calls.rpc).toEqual([
+      { name: 'checklist_template_v2_list', args: undefined },
+      { name: 'checklist_assignment_v2_published', args: undefined },
+      { name: 'checklist_assignment_workers', args: undefined },
       { name: 'checklist_inspection_v2_pending', args: undefined },
       { name: 'checklist_inspection_history_v2', args: { p_area: null, p_from: null, p_to: null, p_worker_id: null } },
     ])

@@ -203,15 +203,17 @@ al guardar el primer envío válido; la interfaz muestra el porcentaje, veredict
 puntajes y etiquetas almacenados sin recalcularlos. Las inspecciones v1 conservan sus
 respuestas posicionales y su porcentaje de cumplimiento separado de las auditorías v2.
 
-Las opciones de composición son independientes y están desactivadas por defecto:
+Las opciones de composición de `createAppServices` son independientes y siguen
+desactivadas por defecto para composición explícita y pruebas:
 `versionedAdministration: true` activa los paneles v2 de plantillas y asignaciones;
-`versionedInspections: true` activa la bandeja y el historial mixtos v1/v2. Para el
-flujo v2 completo se necesitan ambas al crear los servicios. No hay variable de
-entorno ni activación automática. Sin esas opciones, las rutas siguen usando los
-contratos v1. Con la administración v2 activa, `/checklists` descubre el esquema de
-cada versión y publica solo borradores v2 con su revisión esperada; `/asignaciones`
-ofrece únicamente versiones v2 publicadas. Las versiones v1 se muestran como solo
-lectura en el panel v2 y no se publican ni asignan por esa vía.
+`versionedInspections: true` activa la bandeja y el historial mixtos v1/v2. La
+aplicación construida para producción usa `createDeployedAppServices`, que activa
+explícitamente ambas opciones; no hay variable de entorno ni activación automática.
+Sin esas opciones, las rutas siguen usando los contratos v1. Con la administración v2
+activa, `/checklists` descubre el esquema de cada versión y publica solo borradores v2
+con su revisión esperada; `/asignaciones` ofrece únicamente versiones v2 publicadas.
+Las versiones v1 se muestran como solo lectura en el panel v2 y no se publican ni
+asignan por esa vía.
 
 ### Reintentar una asignación v2
 
@@ -225,12 +227,12 @@ panel.** Después de perder ese contexto, volver a crear la misma selección pue
 duplicar una asignación. El panel no ofrece una búsqueda de asignaciones creadas:
 comprobá primero con el trabajador si ya la recibió, antes de crear otra.
 
-Requiere aplicar, con autorización explícita separada, las migraciones
+El proyecto demo alojado `domino-checklist-demo` tiene aplicadas las migraciones
 [007](supabase/migrations/202612090007_checklist_answer_models.sql) a
-[015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql), además
-de las migraciones 001–006. **Estas migraciones v2 son locales y no se aplicaron al
-proyecto demo alojado en Supabase**: hasta aplicarlas y habilitar la composición opt-in,
-la aplicación desplegada continúa solo con v1. La aplicación no ejecuta migraciones.
+[015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql) además
+de las 001–006, y la aplicación desplegada usa `createDeployedAppServices` con ambas
+opciones v2 activas. Para un proyecto nuevo se deben aplicar 001–015 en orden antes de
+construir la aplicación; la aplicación no ejecuta migraciones.
 
 ## Configuración de la demo en Supabase
 

@@ -54,6 +54,11 @@ type AppServicesOptions = {
 
 export type CreateAppServices = (config: SupabaseConfig) => AppServices
 
+export type DeployedAppServices = AppServices & {
+  readonly versionedInspections: NonNullable<AppServices['versionedInspections']>
+  readonly versionedAdministration: NonNullable<AppServices['versionedAdministration']>
+}
+
 /**
  * Composition root for the browser adapters. One Supabase client (and its
  * authenticated session) is shared by every feature on the page.
@@ -83,4 +88,19 @@ export function createAppServices(
       },
     } : {}),
   }
+}
+
+/**
+ * Explicit production composition for the deployed backend. Both versioned
+ * lanes are selected up front; nothing is detected by probing, and every
+ * adapter keeps sharing the single Supabase client created above.
+ */
+export function createDeployedAppServices(
+  config: SupabaseConfig,
+  createClient?: SupabaseClientFactory,
+): DeployedAppServices {
+  return createAppServices(config, createClient, {
+    versionedInspections: true,
+    versionedAdministration: true,
+  }) as DeployedAppServices
 }

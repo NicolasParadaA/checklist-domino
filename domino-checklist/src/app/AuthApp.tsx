@@ -3,7 +3,7 @@ import { SessionStatus, SignInForm, useAuthSession } from '../features/auth'
 import type { SupabaseConfig, SupabaseConfigResult } from '../shared/config/supabaseConfig'
 import { ActiveSession } from './ActiveSession'
 import { ConfigProblemScreen } from './ConfigProblemScreen'
-import { createAppServices, type CreateAppServices } from './services/appServices'
+import { createDeployedAppServices, type CreateAppServices } from './services/appServices'
 import { AppShell } from './shell/AppShell'
 
 export type AuthAppProps = {
@@ -29,7 +29,7 @@ function ConfiguredAuthApp({ config, createServices }: {
 
 export function AuthApp({
   configResult,
-  createServices = createAppServices,
+  createServices = createDeployedAppServices,
 }: AuthAppProps) {
   if (configResult.status === 'unconfigured') {
     // Fail closed before the Supabase SDK is ever initialized.

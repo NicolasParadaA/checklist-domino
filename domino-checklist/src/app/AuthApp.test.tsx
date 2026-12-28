@@ -15,6 +15,15 @@ import { AuthApp } from './AuthApp'
 import { SIGN_IN_ERROR_INVALID_CREDENTIALS, type SignOutResult } from '../features/auth'
 import type { AppServices } from './services/appServices'
 
+const createDeployedAppServicesMock = vi.hoisted(() => vi.fn())
+vi.mock('./services/appServices', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./services/appServices')>()
+  return {
+    ...actual,
+    createDeployedAppServices: createDeployedAppServicesMock,
+  }
+})
+
 const configured: SupabaseConfigResult = {
   status: 'configured',
   config: {
@@ -89,6 +98,22 @@ describe('AuthApp configuration boundary', () => {
 
     expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
     expect(createServices).toHaveBeenCalledExactlyOnceWith(configured.config)
+  })
+
+  it('uses the explicit deployed composition by default for the validated configuration', async () => {
+    const fake = createFakeAuthClient({
+      initialSessionUser: { id: 'user-a' },
+      profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
+    })
+    createDeployedAppServicesMock.mockReturnValueOnce({ auth: fake } as AppServices)
+    render(
+      <MemoryRouter>
+        <AuthApp configResult={configured} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
+    expect(createDeployedAppServicesMock).toHaveBeenCalledExactlyOnceWith(configured.config)
   })
 })
 
