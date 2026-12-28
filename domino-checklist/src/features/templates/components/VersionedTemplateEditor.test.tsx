@@ -110,17 +110,22 @@ function optionSet(legend: string) {
   return screen.getByRole('group', { name: legend })
 }
 
-function optionField(_legend: string, set: HTMLElement, index: number) {
+function optionField(set: HTMLElement, index: number) {
   return within(set).getByRole('group', { name: `Respuesta ${index}` })
 }
 
+function setupUser() {
+  // Keep real pointer/focus behavior without setTimeout delays between events.
+  return userEvent.setup({ delay: null })
+}
+
 describe('VersionedTemplateEditor', () => {
-  it('creates a new draft with exact adapter input, stable option ids and a returned revision for the next save', async () => {
+  it('creates a new draft with exact default options, audit settings and creation key', async () => {
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input),
     }))
     const client = fakeClient({ saveDraft })
-    const user = userEvent.setup()
+    const user = setupUser()
     render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
 
     expect(screen.getByRole('form', { name: 'Borrador de checklist versionada' })).toBeInTheDocument()
@@ -129,14 +134,15 @@ describe('VersionedTemplateEditor', () => {
 
     const title = screen.getByLabelText('Título')
     const area = screen.getByLabelText('Área')
-    // This workflow checks persisted values, not per-key timing in text fields.
+    // These workflows check persisted values, not per-key timing in text fields.
     fireEvent.change(title, { target: { value: 'Montacargas diario' } })
     await user.selectOptions(area, 'premises')
 
     const defaults = optionSet('Respuestas predeterminadas')
-    const defaultOne = optionField('Respuesta 1', defaults, 1)
-    await user.clear(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'))
-    await user.type(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'), 'Óptimo')
+    const defaultOne = optionField(defaults, 1)
+    fireEvent.change(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'), {
+      target: { value: 'Óptimo' },
+    })
     const outcomeOne = within(defaultOne).getByLabelText('Tipo de respuesta 1')
     expect(within(outcomeOne).getAllByRole('option').map((entry) => entry.textContent))
       .toEqual(['Favorable', 'Desfavorable', 'No aplica', 'Informativa'])
@@ -148,8 +154,10 @@ describe('VersionedTemplateEditor', () => {
     expect(fullCredit).toBeChecked()
 
     await user.click(within(defaults).getByRole('button', { name: 'Agregar respuesta' }))
-    const defaultFour = optionField('Respuesta 4', defaults, 4)
-    await user.type(within(defaultFour).getByLabelText('Etiqueta de la respuesta 4'), 'Aplica')
+    const defaultFour = optionField(defaults, 4)
+    fireEvent.change(within(defaultFour).getByLabelText('Etiqueta de la respuesta 4'), {
+      target: { value: 'Aplica' },
+    })
     expect(within(defaultFour).getByLabelText('Tipo de respuesta 4')).toHaveValue('informative')
     expect(within(defaultFour).getByLabelText('Otorga puntaje completo a la respuesta 4')).not.toBeChecked()
 
@@ -162,32 +170,10 @@ describe('VersionedTemplateEditor', () => {
     expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeDisabled()
     await user.click(auditToggle)
     expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeEnabled()
-    await user.type(screen.getByLabelText('Umbral de aprobación (%)'), '80')
+    fireEvent.change(screen.getByLabelText('Umbral de aprobación (%)'), { target: { value: '80' } })
     const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
     expect(weightOne).toBeEnabled()
-    await user.clear(weightOne)
-    await user.type(weightOne, '10')
-
-    await user.click(screen.getByRole('button', { name: 'Agregar pregunta' }))
-    const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
-    fireEvent.change(within(questionTwo).getByLabelText('Texto de la pregunta 2'), {
-      target: { value: 'Señalización' },
-    })
-    const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
-    await user.clear(weightTwo)
-    await user.type(weightTwo, '5')
-    await user.selectOptions(within(questionTwo).getByLabelText('Respuestas de la pregunta 2'), 'custom')
-    const customTwo = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
-    const customOne = optionField('Respuesta 1', customTwo, 1)
-    const overrideLabel = within(customOne).getByLabelText('Etiqueta de la respuesta 1')
-    fireEvent.change(overrideLabel, { target: { value: 'Señalización visible' } })
-    expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Óptimo')
-
-    await user.click(screen.getByRole('button', { name: 'Subir pregunta 2' }))
-    expect(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'))
-      .toHaveValue('Señalización')
-    expect(within(screen.getByRole('group', { name: 'Pregunta 2' })).getByLabelText('Texto de la pregunta 2'))
-      .toHaveValue('Extintor vigente')
+    fireEvent.change(weightOne, { target: { value: '10' } })
 
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
@@ -207,6 +193,70 @@ describe('VersionedTemplateEditor', () => {
     for (const option of definition.default_options) expect(option.id).toMatch(UUID_PATTERN)
     expect(new Set(definition.default_options.map((option) => option.id)).size).toBe(4)
     expect(definition.default_options[3]).toMatchObject({ label: 'Aplica', outcome: 'informative', credit: 'excluded' })
+    expect(definition.questions).toHaveLength(1)
+    expect(definition.questions[0]).toMatchObject({ prompt: 'Extintor vigente', weight: 10 })
+    expect(definition.questions[0].id).toMatch(UUID_PATTERN)
+    expect('options' in definition.questions[0]).toBe(false)
+    expect(definition.audit).toEqual({ enabled: true, passing_percent: 80 })
+  })
+
+  it('clones per-question options, keeps default labels separate and reorders questions on create', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input),
+    }))
+    const client = fakeClient({ saveDraft })
+    const user = setupUser()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas diario' } })
+    const defaults = optionSet('Respuestas predeterminadas')
+    const defaultOne = optionField(defaults, 1)
+    fireEvent.change(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1'), {
+      target: { value: 'Óptimo' },
+    })
+    await user.selectOptions(within(defaultOne).getByLabelText('Tipo de respuesta 1'), 'informative')
+    await user.click(within(defaultOne).getByLabelText('Otorga puntaje completo a la respuesta 1'))
+    await user.click(within(defaults).getByRole('button', { name: 'Agregar respuesta' }))
+    const defaultFour = optionField(defaults, 4)
+    fireEvent.change(within(defaultFour).getByLabelText('Etiqueta de la respuesta 4'), {
+      target: { value: 'Aplica' },
+    })
+
+    const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
+    fireEvent.change(within(questionOne).getByLabelText('Texto de la pregunta 1'), {
+      target: { value: 'Extintor vigente' },
+    })
+    await user.click(screen.getByLabelText('Activar auditoría'))
+    fireEvent.change(screen.getByLabelText('Umbral de aprobación (%)'), { target: { value: '80' } })
+    const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
+    fireEvent.change(weightOne, { target: { value: '10' } })
+
+    await user.click(screen.getByRole('button', { name: 'Agregar pregunta' }))
+    const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
+    fireEvent.change(within(questionTwo).getByLabelText('Texto de la pregunta 2'), {
+      target: { value: 'Señalización' },
+    })
+    const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
+    fireEvent.change(weightTwo, { target: { value: '5' } })
+    await user.selectOptions(within(questionTwo).getByLabelText('Respuestas de la pregunta 2'), 'custom')
+    const customTwo = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
+    const customOne = optionField(customTwo, 1)
+    const overrideLabel = within(customOne).getByLabelText('Etiqueta de la respuesta 1')
+    fireEvent.change(overrideLabel, { target: { value: 'Señalización visible' } })
+    expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Óptimo')
+
+    await user.click(screen.getByRole('button', { name: 'Subir pregunta 2' }))
+    expect(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'))
+      .toHaveValue('Señalización')
+    expect(within(screen.getByRole('group', { name: 'Pregunta 2' })).getByLabelText('Texto de la pregunta 2'))
+      .toHaveValue('Extintor vigente')
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    if (firstInput.templateId !== null) throw new Error('Expected a create input.')
+    const definition = firstInput.definition
     expect(definition.questions).toHaveLength(2)
     expect(definition.questions[0]).toMatchObject({ prompt: 'Señalización', weight: 5 })
     expect(definition.questions[0].id).toMatch(UUID_PATTERN)
@@ -218,6 +268,24 @@ describe('VersionedTemplateEditor', () => {
     expect(definition.questions[1].id).toMatch(UUID_PATTERN)
     expect('options' in definition.questions[1]).toBe(false)
     expect(definition.audit).toEqual({ enabled: true, passing_percent: 80 })
+  })
+
+  it('uses the returned create revision on the next save', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input),
+    }))
+    const client = fakeClient({ saveDraft })
+    const user = setupUser()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    const title = screen.getByLabelText('Título')
+    fireEvent.change(title, { target: { value: 'Montacargas' } })
+    fireEvent.change(screen.getByLabelText('Texto de la pregunta 1'), { target: { value: 'Extintor' } })
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    if (firstInput.templateId !== null) throw new Error('Expected a create input.')
 
     fireEvent.change(title, { target: { value: 'Montacargas revisado' } })
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
@@ -227,24 +295,23 @@ describe('VersionedTemplateEditor', () => {
       expectedVersionId: ID.savedVersion,
       expectedDraftRevision: ID.nextRevision,
       title: 'Montacargas revisado',
-      area: 'premises',
-      definition,
+      area: 'vehicles',
+      definition: firstInput.definition,
     })
   })
 
-  it('keeps inherited and cloned override sets on an existing draft and uses each returned revision', async () => {
+  it('keeps inherited and cloned override sets on an existing draft and saves the exact revision input', async () => {
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input, { version: 2 }),
     }))
     const client = fakeClient({ saveDraft })
-    const user = userEvent.setup()
+    const user = setupUser()
     render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
 
     const defaults = optionSet('Respuestas predeterminadas')
-    const defaultOne = optionField('Respuesta 1', defaults, 1)
+    const defaultOne = optionField(defaults, 1)
     const defaultLabel = within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')
-    await user.clear(defaultLabel)
-    await user.type(defaultLabel, 'Conforme total')
+    fireEvent.change(defaultLabel, { target: { value: 'Conforme total' } })
     expect(within(defaultOne).getByLabelText('Tipo de respuesta 1')).toHaveValue('favorable')
 
     const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
@@ -254,7 +321,7 @@ describe('VersionedTemplateEditor', () => {
       .not.toBeInTheDocument()
     await user.selectOptions(modeOne, 'custom')
     const clonedOne = within(questionOne).getByRole('group', { name: 'Respuestas propias de la pregunta 1' })
-    expect(within(optionField('Respuesta 1', clonedOne, 1)).getByLabelText('Etiqueta de la respuesta 1'))
+    expect(within(optionField(clonedOne, 1)).getByLabelText('Etiqueta de la respuesta 1'))
       .toHaveValue('Conforme total')
     await user.selectOptions(modeOne, 'inherit')
     expect(within(questionOne).queryByRole('group', { name: 'Respuestas propias de la pregunta 1' }))
@@ -263,24 +330,20 @@ describe('VersionedTemplateEditor', () => {
     const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
     expect(within(questionTwo).getByLabelText('Respuestas de la pregunta 2')).toHaveValue('custom')
     const overrideSet = within(questionTwo).getByRole('group', { name: 'Respuestas propias de la pregunta 2' })
-    const overrideOne = optionField('Respuesta 1', overrideSet, 1)
+    const overrideOne = optionField(overrideSet, 1)
     const overrideLabel = within(overrideOne).getByLabelText('Etiqueta de la respuesta 1')
-    await user.clear(overrideLabel)
-    await user.type(overrideLabel, 'Aplica con evidencia')
+    fireEvent.change(overrideLabel, { target: { value: 'Aplica con evidencia' } })
     const overrideCredit = within(overrideOne).getByLabelText('Otorga puntaje completo a la respuesta 1')
     expect(overrideCredit).not.toBeChecked()
     await user.click(overrideCredit)
     expect(within(defaultOne).getByLabelText('Etiqueta de la respuesta 1')).toHaveValue('Conforme total')
 
     const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
-    await user.clear(weightOne)
-    await user.type(weightOne, '12')
+    fireEvent.change(weightOne, { target: { value: '12' } })
     const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
-    await user.clear(weightTwo)
-    await user.type(weightTwo, '7')
+    fireEvent.change(weightTwo, { target: { value: '7' } })
     const threshold = screen.getByLabelText('Umbral de aprobación (%)')
-    await user.clear(threshold)
-    await user.type(threshold, '75.5')
+    fireEvent.change(threshold, { target: { value: '75.5' } })
 
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
@@ -315,6 +378,26 @@ describe('VersionedTemplateEditor', () => {
     })
     if (firstInput.templateId === null) throw new Error('Expected an update input.')
     expect('options' in firstInput.definition.questions[0]).toBe(false)
+  })
+
+  it('disables audit and chains the returned revision without losing weights', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const, data: savedFrom(input, { version: 2 }),
+    }))
+    const client = fakeClient({ saveDraft })
+    const user = setupUser()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
+
+    const questionOne = screen.getByRole('group', { name: 'Pregunta 1' })
+    const questionTwo = screen.getByRole('group', { name: 'Pregunta 2' })
+    const weightOne = within(questionOne).getByLabelText('Puntaje de la pregunta 1')
+    fireEvent.change(weightOne, { target: { value: '12' } })
+    const weightTwo = within(questionTwo).getByLabelText('Puntaje de la pregunta 2')
+    fireEvent.change(weightTwo, { target: { value: '7' } })
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByLabelText('Activar auditoría'))
     expect(screen.getByLabelText('Umbral de aprobación (%)')).toBeDisabled()
@@ -342,7 +425,7 @@ describe('VersionedTemplateEditor', () => {
       .mockResolvedValue({ ok: false, reason: 'stale' })
     const client = fakeClient({ saveDraft })
     const onReloadToList = vi.fn()
-    const user = userEvent.setup()
+    const user = setupUser()
     render(
       <VersionedTemplateEditor
         client={client}
@@ -352,7 +435,10 @@ describe('VersionedTemplateEditor', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+    const cloneAlert = await screen.findByRole('alert')
+    expect(cloneAlert).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+    expect(cloneAlert).toHaveTextContent(/recarga la lista/i)
+    expect(cloneAlert).not.toHaveTextContent(/lee la versión guardada/i)
     expect(saveDraft).toHaveBeenCalledTimes(1)
     expect(saveDraft.mock.calls[0][0]).toEqual({
       templateId: ID.template,
@@ -373,6 +459,29 @@ describe('VersionedTemplateEditor', () => {
     expect(saveDraft).toHaveBeenCalledTimes(1)
   })
 
+  it('blocks a published clone without promising a recovery action that is unavailable', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+      .mockResolvedValue({ ok: false, reason: 'stale' })
+    const client = fakeClient({ saveDraft })
+    const user = setupUser()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'clone', version: publishedVersion() }} />)
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+    expect(alert).not.toHaveTextContent(/lee la versión guardada/i)
+    expect(alert).not.toHaveTextContent(/recarga la lista/i)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('Título')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Leer versión guardada' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Recargar lista' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reintentar guardado' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
+    await Promise.resolve()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+  })
+
   it('freezes an uncertain create, blocks editing, and manually retries the exact same request', async () => {
     const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
       .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
@@ -381,13 +490,16 @@ describe('VersionedTemplateEditor', () => {
         ok: true as const, data: savedFrom(input, { draftRevision: ID.finalRevision }),
       }))
     const client = fakeClient({ saveDraft })
-    const user = userEvent.setup()
+    const user = setupUser()
     render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
 
-    await user.type(screen.getByLabelText('Título'), 'Montacargas')
-    await user.type(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'), 'Extintor')
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas' } })
+    fireEvent.change(within(screen.getByRole('group', { name: 'Pregunta 1' })).getByLabelText('Texto de la pregunta 1'), {
+      target: { value: 'Extintor' },
+    })
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/creación del borrador/i)
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/recarga la lista/i)
     expect(saveDraft).toHaveBeenCalledTimes(1)
     const firstInput = saveDraft.mock.calls[0][0]
     if (firstInput.templateId !== null) throw new Error('Expected a create input.')
@@ -411,7 +523,7 @@ describe('VersionedTemplateEditor', () => {
     expect(screen.getByLabelText('Título')).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Reintentar guardado' })).not.toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Título'), ' revisado')
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas revisado' } })
     await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
     await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(3))
     expect(saveDraft.mock.calls[2][0]).toEqual({
@@ -423,6 +535,111 @@ describe('VersionedTemplateEditor', () => {
       definition: firstInput.definition,
     })
   })
+
+  it('reopens an uncertain create after a definitive invalid retry and reuses its unused creation key', async () => {
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockResolvedValueOnce({ ok: false, reason: 'invalid' })
+      .mockImplementationOnce(async (input) => ({ ok: true as const, data: savedFrom(input) }))
+      .mockImplementation(async (input) => ({
+        ok: true as const, data: savedFrom(input, { draftRevision: ID.finalRevision }),
+      }))
+    const client = fakeClient({ saveDraft })
+    const user = setupUser()
+    render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas' } })
+    fireEvent.change(screen.getByLabelText('Texto de la pregunta 1'), { target: { value: 'Extintor' } })
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/creación del borrador/i)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    const firstInput = saveDraft.mock.calls[0][0]
+    if (firstInput.templateId !== null) throw new Error('Expected a create input.')
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar guardado' }))
+    expect(await screen.findByText(/El servidor rechazó los datos del borrador/)).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+    expect(saveDraft.mock.calls[1][0]).toBe(firstInput)
+    await Promise.resolve()
+    expect(saveDraft).toHaveBeenCalledTimes(2)
+
+    const title = screen.getByLabelText('Título')
+    const prompt = screen.getByLabelText('Texto de la pregunta 1')
+    expect(title).toBeEnabled()
+    expect(title).toHaveValue('Montacargas')
+    expect(prompt).toBeEnabled()
+    expect(prompt).toHaveValue('Extintor')
+    expect(screen.getByRole('button', { name: 'Guardar borrador' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Reintentar guardado' })).not.toBeInTheDocument()
+
+    fireEvent.change(title, { target: { value: 'Montacargas corregido' } })
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(3))
+    const correctedInput = saveDraft.mock.calls[2][0]
+    if (correctedInput.templateId !== null) throw new Error('Expected a create input.')
+    expect(correctedInput.creationKey).toBe(firstInput.creationKey)
+    expect(correctedInput.title).toBe('Montacargas corregido')
+    expect(correctedInput.definition).toEqual(firstInput.definition)
+    expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas corregido 2' } })
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+    await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(4))
+    expect(saveDraft.mock.calls[3][0]).toEqual({
+      templateId: ID.template,
+      expectedVersionId: ID.savedVersion,
+      expectedDraftRevision: ID.nextRevision,
+      title: 'Montacargas corregido 2',
+      area: 'vehicles',
+      definition: firstInput.definition,
+    })
+  })
+
+  it.each(['unconfirmed', 'stale', 'unauthorized', 'unsupported', 'transport'] as const)(
+    'keeps the frozen create request when a manual retry fails with %s',
+    async (reason) => {
+      const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+        .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+        .mockImplementationOnce(() => {
+          if (reason === 'transport') return Promise.reject(new Error('network'))
+          return Promise.resolve({ ok: false as const, reason })
+        })
+        .mockImplementationOnce(async (input) => ({ ok: true as const, data: savedFrom(input) }))
+      const client = fakeClient({ saveDraft })
+      const user = setupUser()
+      render(<VersionedTemplateEditor client={client} initial={{ kind: 'new' }} />)
+
+      fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Montacargas' } })
+      fireEvent.change(screen.getByLabelText('Texto de la pregunta 1'), { target: { value: 'Extintor' } })
+      await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/creación del borrador/i)
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+      const firstInput = saveDraft.mock.calls[0][0]
+      if (firstInput.templateId !== null) throw new Error('Expected a create input.')
+
+      await user.click(screen.getByRole('button', { name: 'Reintentar guardado' }))
+      if (reason === 'unauthorized') {
+        expect(await screen.findByText(/No tienes permiso para administrar plantillas versionadas/))
+          .toBeInTheDocument()
+      } else if (reason === 'unsupported') {
+        expect(await screen.findByText(/Guardar borradores versionados no está disponible/))
+          .toBeInTheDocument()
+      } else {
+        await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+      }
+      expect(saveDraft).toHaveBeenCalledTimes(2)
+      expect(saveDraft.mock.calls[1][0]).toBe(firstInput)
+      expect(screen.getByLabelText('Título')).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Reintentar guardado' })).toBeEnabled()
+      expect(screen.queryByText(/El servidor rechazó los datos del borrador/)).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Reintentar guardado' }))
+      expect(await screen.findByText('Borrador guardado: v1.')).toBeInTheDocument()
+      expect(saveDraft).toHaveBeenCalledTimes(3)
+      expect(saveDraft.mock.calls[2][0]).toBe(firstInput)
+      expect(screen.getByLabelText('Título')).toBeEnabled()
+    },
+  )
 
   it('keeps one synchronous in-flight lock across rapid submits', async () => {
     let finish: (result: VersionedTemplatesResult<VersionedTemplateVersion>) => void = () => {}
@@ -463,14 +680,15 @@ describe('VersionedTemplateEditor', () => {
         .mockResolvedValueOnce({ ok: false, reason })
         .mockImplementation(async (input) => ({ ok: true as const, data: savedFrom(input, { version: 2 }) }))
       const client = fakeClient({ read, saveDraft })
-      const user = userEvent.setup()
+      const user = setupUser()
       render(<VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} />)
 
       const title = screen.getByLabelText('Título')
-      await user.clear(title)
-      await user.type(title, 'Cambio local')
+      fireEvent.change(title, { target: { value: 'Cambio local' } })
       await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
       expect(await screen.findByRole('alert')).toHaveTextContent(/no se guardó o no pudimos confirmar/i)
+      expect(screen.getByRole('alert')).toHaveTextContent(/lee la versión guardada/i)
+      expect(screen.getByRole('alert')).not.toHaveTextContent(/recarga la lista/i)
       expect(saveDraft).toHaveBeenCalledTimes(1)
       expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
       expect(title).toBeDisabled()
@@ -488,8 +706,7 @@ describe('VersionedTemplateEditor', () => {
       expect(screen.queryByText(/Borrador guardado/)).not.toBeInTheDocument()
 
       const updatedTitle = screen.getByLabelText('Título')
-      await user.clear(updatedTitle)
-      await user.type(updatedTitle, 'Montacargas tras leer')
+      fireEvent.change(updatedTitle, { target: { value: 'Montacargas tras leer' } })
       await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
       await waitFor(() => expect(saveDraft).toHaveBeenCalledTimes(2))
       expect(saveDraft.mock.calls[1][0]).toEqual({
@@ -517,7 +734,7 @@ describe('VersionedTemplateEditor', () => {
       draftRevision: ID.otherRevision,
       definition: baseDefinition(),
     })
-    const user = userEvent.setup()
+    const user = setupUser()
     const view = render(
       <VersionedTemplateEditor client={client} initial={{ kind: 'draft', version: draftVersion() }} sourceKey="usuario-a" />,
     )

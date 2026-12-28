@@ -3,6 +3,7 @@ import type { AnswerOutcome } from '../../../shared/kernel/answerOptions'
 import type { TemplateArea } from '../../../shared/kernel/workAreas'
 import type {
   CreateVersionedTemplateDraftInput,
+  SaveVersionedTemplateDraftInput,
   VersionedTemplateVersion,
   VersionedTemplatesClient,
   VersionedTemplatesFailureReason,
@@ -164,57 +165,11 @@ export function useVersionedTemplateEditor({
     })
   }
 
-  async function saveDraft() {
-    if (state.form === null || state.writing || state.reading ||
-      state.pendingCreate !== null || state.blockedUpdate) return
-    const input = buildVersionedDraftInput(state.form, state.version, state.creationKey)
-    if (input === null) return
+  async function saveRequest(request: SaveVersionedTemplateDraftInput, replay: boolean) {
     const token = acquire()
     if (token === null) return
-    const createRequest: CreateVersionedTemplateDraftInput | null = input.templateId === null ? input : null
-    setState((current) => ({ ...current, writing: true, notice: null }))
-    let result: VersionedTemplatesResult<VersionedTemplateVersion>
-    try {
-      result = await client.saveDraft(input)
-    } catch {
-      result = { ok: false, reason: 'unconfirmed' }
-    }
-    if (!release(token)) return
-    if (result.ok) {
-      const saved = result.data
-      setState((current) => ({
-        ...current,
-        version: saved,
-        creationKey: null,
-        pendingCreate: null,
-        blockedUpdate: false,
-        writing: false,
-        reading: false,
-        notice: { kind: 'saved', version: saved.version },
-      }))
-      return
-    }
-    if (createRequest !== null && (result.reason === 'unconfirmed' || result.reason === 'stale')) {
-      // Keep the exact request object so a manual retry is the same idempotent create.
-      setState((current) => ({ ...current, writing: false, pendingCreate: createRequest, notice: null }))
-      return
-    }
-    if (createRequest === null && (result.reason === 'stale' || result.reason === 'unconfirmed')) {
-      setState((current) => ({ ...current, writing: false, blockedUpdate: true, notice: null }))
-      return
-    }
-    setState((current) => ({
-      ...current,
-      writing: false,
-      notice: { kind: 'failure', reason: failureReason(result.reason) },
-    }))
-  }
-
-  async function retryCreate() {
-    const request = state.pendingCreate
-    if (request === null || state.writing || state.reading) return
-    const token = acquire()
-    if (token === null) return
+    const createRequest: CreateVersionedTemplateDraftInput | null =
+      request.templateId === null ? request : null
     setState((current) => ({ ...current, writing: true, notice: null }))
     let result: VersionedTemplatesResult<VersionedTemplateVersion>
     try {
@@ -237,8 +192,35 @@ export function useVersionedTemplateEditor({
       }))
       return
     }
-    if (result.reason === 'unconfirmed' || result.reason === 'stale') {
-      setState((current) => ({ ...current, writing: false, notice: null }))
+    if (createRequest !== null) {
+      if (result.reason === 'unconfirmed' || result.reason === 'stale') {
+        // Keep the exact request object so a manual retry is the same idempotent create.
+        setState((current) => ({ ...current, writing: false, pendingCreate: createRequest, notice: null }))
+        return
+      }
+      if (result.reason === 'invalid') {
+        // A definitive 22023/55000 rejection cannot leave a completed creation
+        // receipt for this exact request; unlock editing and reuse the key.
+        setState((current) => ({
+          ...current,
+          pendingCreate: null,
+          writing: false,
+          notice: { kind: 'failure', reason: 'invalid' },
+        }))
+        return
+      }
+      // On an uncertain replay, unauthorized/unsupported can still coexist with
+      // a previous receipt, so the frozen request must stay pending.
+      setState((current) => ({
+        ...current,
+        pendingCreate: replay ? current.pendingCreate : null,
+        writing: false,
+        notice: { kind: 'failure', reason: failureReason(result.reason) },
+      }))
+      return
+    }
+    if (result.reason === 'stale' || result.reason === 'unconfirmed') {
+      setState((current) => ({ ...current, writing: false, blockedUpdate: true, notice: null }))
       return
     }
     setState((current) => ({
@@ -246,6 +228,20 @@ export function useVersionedTemplateEditor({
       writing: false,
       notice: { kind: 'failure', reason: failureReason(result.reason) },
     }))
+  }
+
+  async function saveDraft() {
+    if (state.form === null || state.writing || state.reading ||
+      state.pendingCreate !== null || state.blockedUpdate) return
+    const input = buildVersionedDraftInput(state.form, state.version, state.creationKey)
+    if (input === null) return
+    await saveRequest(input, false)
+  }
+
+  async function retryCreate() {
+    const request = state.pendingCreate
+    if (request === null || state.writing || state.reading) return
+    await saveRequest(request, true)
   }
 
   async function readAuthoritative() {

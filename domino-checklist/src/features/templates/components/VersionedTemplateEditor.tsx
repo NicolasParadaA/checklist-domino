@@ -17,6 +17,23 @@ export type VersionedTemplateEditorProps = {
   readonly onReloadToList?: () => void
 }
 
+function blockedMessage(
+  blocked: 'create' | 'update',
+  canReadAuthoritative: boolean,
+  canReload: boolean,
+): string {
+  if (blocked === 'create') {
+    return canReload
+      ? 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado o recarga la lista.'
+      : 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado.'
+  }
+  const prefix = 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada; '
+  if (canReadAuthoritative && canReload) return `${prefix}lee la versión guardada o recarga la lista antes de continuar.`
+  if (canReadAuthoritative) return `${prefix}lee la versión guardada antes de continuar.`
+  if (canReload) return `${prefix}recarga la lista antes de continuar.`
+  return 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada para evitar sobrescribir cambios.'
+}
+
 function failureMessage(notice: VersionedEditorNotice): string | null {
   if (notice.kind !== 'failure' || notice.reason === 'invalid-source') return null
   if (notice.reason === 'unauthorized') return 'No tienes permiso para administrar plantillas versionadas.'
@@ -49,11 +66,12 @@ export function VersionedTemplateEditor({
   }
 
   const failure = notice ? failureMessage(notice) : null
-  const blockText = blocked === 'create'
-    ? 'No pudimos confirmar la creación del borrador. La edición está bloqueada; reintenta el mismo guardado o recarga la lista.'
-    : blocked === 'update'
-      ? 'El borrador no se guardó o no pudimos confirmar el guardado. La edición está bloqueada; lee la versión guardada o recarga la lista antes de continuar.'
-      : null
+  const canReload = onReloadToList !== undefined
+  const blockText = blocked === null
+    ? null
+    : blockedMessage(blocked, editor.canReadAuthoritative, canReload)
+  const hasRecoveryActions = blocked === 'create' ||
+    (blocked === 'update' && (editor.canReadAuthoritative || canReload))
   const statusText = writing
     ? 'Guardando borrador…'
     : reading
@@ -99,7 +117,7 @@ export function VersionedTemplateEditor({
         >
           {blockText !== null && <p className="m-0 wrap-anywhere">{blockText}</p>}
           {failure !== null && <p className="m-0 wrap-anywhere">{failure}</p>}
-          {blocked !== null && (
+          {hasRecoveryActions && (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
               {blocked === 'create' && (
                 <Button
@@ -120,7 +138,7 @@ export function VersionedTemplateEditor({
                   className="min-h-11 w-full sm:w-auto"
                 />
               )}
-              {onReloadToList && (
+              {onReloadToList !== undefined && (
                 <Button
                   type="button"
                   outlined
