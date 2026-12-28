@@ -6,6 +6,7 @@ export { InspectionHistoryPanel } from './components/InspectionHistoryPanel'
 export { InspectionOverview } from './components/InspectionOverview'
 export { VersionedInspectionResult } from './components/VersionedInspectionResult'
 export type { VersionedInspectionResultProps } from './components/VersionedInspectionResult'
+export { VersionedWorkerInspectionDetail } from './components/VersionedWorkerInspectionDetail'
 export { HistorySummary } from './components/InspectionSummary'
 export {
   createInspectionHistoryClient,
