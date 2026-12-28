@@ -54,6 +54,8 @@ export type UseVersionedTemplateEditorOptions = {
   readonly client: VersionedTemplatesClient
   readonly initial: VersionedTemplateEditorInitial
   readonly sourceKey?: string
+  readonly locked?: boolean
+  readonly onVersionUpdated?: (version: VersionedTemplateVersion) => void
 }
 
 type EditorState = {
@@ -64,6 +66,7 @@ type EditorState = {
   readonly blockedUpdate: boolean
   readonly writing: boolean
   readonly reading: boolean
+  readonly dirty: boolean
   readonly notice: VersionedEditorNotice | null
 }
 
@@ -89,6 +92,7 @@ function createEditorState(initial: VersionedTemplateEditorInitial): EditorState
       blockedUpdate: false,
       writing: false,
       reading: false,
+      dirty: false,
       notice: { kind: 'failure', reason: 'invalid-source' },
     }
   }
@@ -100,6 +104,7 @@ function createEditorState(initial: VersionedTemplateEditorInitial): EditorState
     blockedUpdate: false,
     writing: false,
     reading: false,
+    dirty: false,
     notice: null,
   }
 }
@@ -114,6 +119,8 @@ export function useVersionedTemplateEditor({
   client,
   initial,
   sourceKey,
+  locked = false,
+  onVersionUpdated,
 }: UseVersionedTemplateEditorOptions) {
   const identity = sourceIdentity(initial, sourceKey)
   const [state, setState] = useState<EditorState>(() => createEditorState(initial))
@@ -136,9 +143,12 @@ export function useVersionedTemplateEditor({
     lock.current = null
   }, [])
 
-  const editable = state.form !== null && !state.writing && !state.reading &&
+  const editable = state.form !== null && !locked && !state.writing && !state.reading &&
     state.pendingCreate === null && !state.blockedUpdate
   const canSave = editable && state.form !== null && definitionFromVersionedEditorForm(state.form).ok
+  const publishReady = state.form !== null && state.version !== null && !locked && !state.dirty &&
+    state.version.publishedAt === null && state.version.draftRevision !== null &&
+    !state.writing && !state.reading && state.pendingCreate === null && !state.blockedUpdate
   const blocked: VersionedTemplateEditorBlock = state.pendingCreate !== null
     ? 'create'
     : state.blockedUpdate ? 'update' : null
@@ -159,9 +169,9 @@ export function useVersionedTemplateEditor({
 
   function updateForm(change: (form: VersionedEditorForm) => VersionedEditorForm) {
     setState((current) => {
-      if (current.form === null || current.writing || current.reading ||
+      if (current.form === null || locked || current.writing || current.reading ||
         current.pendingCreate !== null || current.blockedUpdate) return current
-      return { ...current, form: change(current.form), notice: null }
+      return { ...current, form: change(current.form), dirty: true, notice: null }
     })
   }
 
@@ -188,8 +198,10 @@ export function useVersionedTemplateEditor({
         blockedUpdate: false,
         writing: false,
         reading: false,
+        dirty: false,
         notice: { kind: 'saved', version: saved.version },
       }))
+      onVersionUpdated?.(saved)
       return
     }
     if (createRequest !== null) {
@@ -231,7 +243,7 @@ export function useVersionedTemplateEditor({
   }
 
   async function saveDraft() {
-    if (state.form === null || state.writing || state.reading ||
+    if (locked || state.form === null || state.writing || state.reading ||
       state.pendingCreate !== null || state.blockedUpdate) return
     const input = buildVersionedDraftInput(state.form, state.version, state.creationKey)
     if (input === null) return
@@ -240,12 +252,12 @@ export function useVersionedTemplateEditor({
 
   async function retryCreate() {
     const request = state.pendingCreate
-    if (request === null || state.writing || state.reading) return
+    if (locked || request === null || state.writing || state.reading) return
     await saveRequest(request, true)
   }
 
   async function readAuthoritative() {
-    if (!state.blockedUpdate || state.version === null || state.version.publishedAt !== null ||
+    if (locked || !state.blockedUpdate || state.version === null || state.version.publishedAt !== null ||
       state.writing || state.reading) return
     const target = state.version
     const token = acquire()
@@ -277,14 +289,19 @@ export function useVersionedTemplateEditor({
       blockedUpdate: false,
       writing: false,
       reading: false,
+      dirty: false,
       notice: { kind: 'recovered', version: latest.version },
     }))
+    onVersionUpdated?.(latest)
   }
 
   return {
     form: state.form,
+    version: state.version,
+    dirty: state.dirty,
     editable,
     canSave,
+    publishReady,
     writing: state.writing,
     reading: state.reading,
     blocked,

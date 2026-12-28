@@ -11,6 +11,7 @@ export {
   type CreateVersionedTemplateDraftInput,
   type SaveVersionedTemplateDraftInput,
   type UpdateVersionedTemplateDraftInput,
+  type VersionedTemplateMetadata,
   type VersionedTemplateVersion,
   type VersionedTemplatesClient,
   type VersionedTemplatesFailureReason,
@@ -25,4 +26,6 @@ export {
 } from './model/versionedAnswerModel'
 export { VersionedTemplateEditor } from './components/VersionedTemplateEditor'
 export type { VersionedTemplateEditorProps } from './components/VersionedTemplateEditor'
+export { VersionedTemplatesPanel } from './components/VersionedTemplatesPanel'
+export type { VersionedTemplatesPanelProps } from './components/VersionedTemplatesPanel'
 export type { VersionedTemplateEditorInitial } from './model/versionedTemplateEditor'

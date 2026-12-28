@@ -1,8 +1,11 @@
 import { Button } from 'primereact/button'
 import { InputText } from 'primereact/inputtext'
-import { useId, type FormEvent } from 'react'
+import { useId, type FormEvent, type ReactNode } from 'react'
 import { AREA_LABELS, TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
-import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
+import type {
+  VersionedTemplateVersion,
+  VersionedTemplatesClient,
+} from '../api/versionedTemplatesClient'
 import {
   useVersionedTemplateEditor,
   type VersionedEditorNotice,
@@ -10,11 +13,23 @@ import {
 import type { VersionedTemplateEditorInitial } from '../model/versionedTemplateEditor'
 import { VersionedAnswerOptionsEditor } from './VersionedAnswerOptionsEditor'
 
+export type VersionedTemplateEditorRenderState = {
+  readonly version: VersionedTemplateVersion | null
+  readonly dirty: boolean
+  readonly publishReady: boolean
+  readonly writing: boolean
+  readonly reading: boolean
+  readonly blocked: 'create' | 'update' | null
+}
+
 export type VersionedTemplateEditorProps = {
   readonly client: VersionedTemplatesClient
   readonly initial: VersionedTemplateEditorInitial
   readonly sourceKey?: string
+  readonly locked?: boolean
+  readonly onVersionUpdated?: (version: VersionedTemplateVersion) => void
   readonly onReloadToList?: () => void
+  readonly publishControl?: (state: VersionedTemplateEditorRenderState) => ReactNode
 }
 
 type RecoveryAction = {
@@ -54,9 +69,12 @@ export function VersionedTemplateEditor({
   client,
   initial,
   sourceKey,
+  locked,
+  onVersionUpdated,
   onReloadToList,
+  publishControl,
 }: VersionedTemplateEditorProps) {
-  const editor = useVersionedTemplateEditor({ client, initial, sourceKey })
+  const editor = useVersionedTemplateEditor({ client, initial, sourceKey, locked, onVersionUpdated })
   const headingId = useId()
   const { form, editable, canSave, writing, reading, blocked, notice } = editor
 
@@ -323,7 +341,23 @@ export function VersionedTemplateEditor({
           className="min-h-11 w-full sm:w-auto"
         />
       </div>
-      <p className="m-0 text-sm text-slate-600">La publicación de esta versión todavía no está disponible.</p>
+      {publishControl ? (
+        <section
+          className="flex min-w-0 flex-col gap-3 border-t border-solid border-slate-200 pt-4"
+          aria-label="Publicación"
+        >
+          {publishControl({
+            version: editor.version,
+            dirty: editor.dirty,
+            publishReady: editor.publishReady,
+            writing,
+            reading,
+            blocked,
+          })}
+        </section>
+      ) : (
+        <p className="m-0 text-sm text-slate-600">La publicación de esta versión todavía no está disponible.</p>
+      )}
     </form>
   )
 }

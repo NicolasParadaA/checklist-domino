@@ -99,9 +99,11 @@ function savedFrom(
 function fakeClient(overrides: Partial<VersionedTemplatesClient> = {}): VersionedTemplatesClient {
   return {
     read: vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null }),
+    list: vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] }),
     saveDraft: vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input),
     })),
+    publish: vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({ ok: false, reason: 'unsupported' }),
     ...overrides,
   }
 }

@@ -19,9 +19,21 @@ export type VersionedTemplateVersion = {
   readonly definition: VersionedAnswerDefinition
 }
 
+export type VersionedTemplateMetadata = {
+  readonly id: string
+  readonly templateId: string
+  readonly version: number
+  readonly title: string
+  readonly area: TemplateArea
+  readonly publishedAt: string | null
+  readonly answerSchema: 1 | 2
+  readonly draftRevision: string | null
+}
+
 export type VersionedTemplatesFailureReason =
   | 'unauthorized'
   | 'stale'
+  | 'missing'
   | 'invalid'
   | 'unsupported'
   | 'unconfirmed'
@@ -53,7 +65,13 @@ export type SaveVersionedTemplateDraftInput =
 
 export type VersionedTemplatesClient = {
   read(versionId: string): Promise<VersionedTemplatesResult<VersionedTemplateVersion | null>>
+  list(): Promise<VersionedTemplatesResult<readonly VersionedTemplateMetadata[]>>
   saveDraft(input: SaveVersionedTemplateDraftInput): Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
+  publish(
+    templateId: string,
+    versionId: string,
+    expectedDraftRevision: string,
+  ): Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
 }
 
 const UNCONFIRMED = { ok: false, reason: 'unconfirmed' } as const
@@ -78,6 +96,80 @@ function failure(code: string): VersionedTemplatesResult<never> {
   if (code === '22023' || code === '55000') return { ok: false, reason: 'invalid' }
   if (code === 'PGRST202') return { ok: false, reason: 'unsupported' }
   return UNCONFIRMED
+}
+
+function adminFailure(code: string): VersionedTemplatesResult<never> {
+  if (code === '42501') return { ok: false, reason: 'unauthorized' }
+  if (code === '40001') return { ok: false, reason: 'stale' }
+  if (code === 'P0002') return { ok: false, reason: 'missing' }
+  if (code === '22023') return { ok: false, reason: 'invalid' }
+  if (code === '55000' || code === 'PGRST202') return { ok: false, reason: 'unsupported' }
+  return UNCONFIRMED
+}
+
+const METADATA_KEYS = [
+  'id', 'template_id', 'version', 'title', 'area', 'published_at', 'answer_schema', 'draft_revision',
+] as const
+
+function parseTemplateMetadata(row: unknown): VersionedTemplateMetadata | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null
+  const raw = row as Record<string, unknown>
+  if (Object.keys(raw).length !== METADATA_KEYS.length
+    || !METADATA_KEYS.every((key) => Object.hasOwn(raw, key))) return null
+  const id = normalizedUuid(raw.id)
+  const templateId = normalizedUuid(raw.template_id)
+  if (!id || !templateId) return null
+  const version = raw.version
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 2147483647) {
+    return null
+  }
+  const title = raw.title
+  if (!nonblank(title)) return null
+  const area = TEMPLATE_AREAS.find((candidate) => candidate === raw.area)
+  if (!area) return null
+  const publishedAt = raw.published_at
+  if (publishedAt !== null && !isInstant(publishedAt)) return null
+  const answerSchema = raw.answer_schema
+  if (answerSchema !== 1 && answerSchema !== 2) return null
+  const rawRevision = raw.draft_revision
+  let draftRevision: string | null
+  if (answerSchema === 1) {
+    if (rawRevision !== null) return null
+    draftRevision = null
+  } else if (publishedAt === null) {
+    draftRevision = normalizedUuid(rawRevision)
+    if (!draftRevision) return null
+  } else {
+    if (rawRevision !== null) return null
+    draftRevision = null
+  }
+  return {
+    id,
+    templateId,
+    version,
+    title,
+    area,
+    publishedAt,
+    answerSchema,
+    draftRevision,
+  }
+}
+
+function parseTemplateMetadataList(data: unknown): VersionedTemplateMetadata[] | null {
+  if (!Array.isArray(data)) return null
+  const parsed: VersionedTemplateMetadata[] = []
+  const seenIds = new Set<string>()
+  const seenVersions = new Set<string>()
+  for (const row of data) {
+    const item = parseTemplateMetadata(row)
+    if (!item) return null
+    const versionKey = `${item.templateId}|${item.version}`
+    if (seenIds.has(item.id) || seenVersions.has(versionKey)) return null
+    seenIds.add(item.id)
+    seenVersions.add(versionKey)
+    parsed.push(item)
+  }
+  return parsed
 }
 
 function parseVersionedVersion(row: unknown): VersionedTemplateVersion | null {
@@ -172,6 +264,11 @@ function prepareSave(input: SaveVersionedTemplateDraftInput): PreparedSave | nul
 
 /** Uses the authenticated SDK instance; PostgreSQL, not this adapter, authorizes writes. */
 export function createVersionedTemplatesClient(client: SupabaseClient): VersionedTemplatesClient {
+  let activePublish: {
+    readonly key: string
+    readonly promise: Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
+  } | null = null
+
   return {
     async read(versionId) {
       if (!isUuid(versionId)) return INVALID
@@ -182,6 +279,18 @@ export function createVersionedTemplatesClient(client: SupabaseClient): Versione
         const version = parseVersionedVersion(data)
         if (!version || version.id !== versionId.toLowerCase()) return UNCONFIRMED
         return { ok: true, data: version }
+      } catch {
+        return UNCONFIRMED
+      }
+    },
+
+    async list() {
+      try {
+        const { data, error } = await client.rpc('checklist_template_v2_list')
+        if (error) return adminFailure(error.code)
+        const listed = parseTemplateMetadataList(data)
+        if (!listed) return UNCONFIRMED
+        return { ok: true, data: listed }
       } catch {
         return UNCONFIRMED
       }
@@ -204,6 +313,40 @@ export function createVersionedTemplatesClient(client: SupabaseClient): Versione
         return { ok: true, data: saved }
       } catch {
         return UNCONFIRMED
+      }
+    },
+
+    async publish(templateId, versionId, expectedDraftRevision) {
+      if (!isUuid(templateId) || !isUuid(versionId) || !isUuid(expectedDraftRevision)) return INVALID
+      const key = `${templateId.toLowerCase()}|${versionId.toLowerCase()}|${expectedDraftRevision.toLowerCase()}`
+      if (activePublish !== null) {
+        if (activePublish.key === key) return activePublish.promise
+        return UNCONFIRMED
+      }
+      const promise = (async (): Promise<VersionedTemplatesResult<VersionedTemplateVersion>> => {
+        try {
+          const { data, error } = await client.rpc('checklist_template_v2_publish', {
+            p_template_id: templateId,
+            p_version_id: versionId,
+            p_expected_draft_revision: expectedDraftRevision,
+          })
+          if (error) return adminFailure(error.code)
+          const published = parseVersionedVersion(data)
+          if (!published || published.publishedAt === null || published.draftRevision !== null) {
+            return UNCONFIRMED
+          }
+          if (published.id !== versionId.toLowerCase()
+            || published.templateId !== templateId.toLowerCase()) return UNCONFIRMED
+          return { ok: true, data: published }
+        } catch {
+          return UNCONFIRMED
+        }
+      })()
+      activePublish = { key, promise }
+      try {
+        return await promise
+      } finally {
+        if (activePublish?.promise === promise) activePublish = null
       }
     },
   }
