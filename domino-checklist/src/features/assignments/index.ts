@@ -4,6 +4,7 @@ export {
   type AssignmentInboxClient,
   type InboxInspectionsClient,
 } from './components/AssignmentInbox'
+export { VersionedAssignmentInbox } from './components/VersionedAssignmentInbox'
 export {
   createAssignmentsClient,
   type AssignmentWorker,

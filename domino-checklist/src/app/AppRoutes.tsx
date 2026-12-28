@@ -1,8 +1,9 @@
 import { Navigate, Route, Routes, useParams } from 'react-router'
-import { AssignmentForm, AssignmentInbox } from '../features/assignments'
+import { AssignmentForm, AssignmentInbox, VersionedAssignmentInbox } from '../features/assignments'
 import type { ActiveSessionState } from '../features/auth'
 import {
   InspectionHistoryDetail, InspectionHistoryPanel, InspectionHome,
+  VersionedInspectionHistoryDetail, VersionedInspectionHistoryPanel,
 } from '../features/inspections'
 import { TemplatesPanel } from '../features/templates'
 import type { AppServices } from './services/appServices'
@@ -21,10 +22,22 @@ function InspectionHistoryDetailRoute({ client }: {
   )
 }
 
+function VersionedInspectionHistoryDetailRoute({ client }: {
+  client: NonNullable<AppServices['versionedInspections']>['history']
+}) {
+  const { attemptId = '' } = useParams()
+  return (
+    <section aria-label="Detalle de inspección">
+      <VersionedInspectionHistoryDetail key={attemptId} client={client} attemptId={attemptId} />
+    </section>
+  )
+}
+
 export function AppRoutes({ state, services }: {
   state: AuthenticatedSession
   services: AppServices
 }) {
+  const versionedInspections = services.versionedInspections
   return (
     <Routes>
       {state.role === 'admin' ? (
@@ -50,14 +63,28 @@ export function AppRoutes({ state, services }: {
             <>
               <Route path={SECTION_PATHS.inspecciones} element={
                 <section aria-label="Historial administrativo">
-                  <InspectionHistoryPanel key={state.userId} client={services.inspectionHistory} />
+                  {versionedInspections ? (
+                    <VersionedInspectionHistoryPanel
+                      key={state.userId}
+                      client={versionedInspections.history}
+                    />
+                  ) : (
+                    <InspectionHistoryPanel key={state.userId} client={services.inspectionHistory} />
+                  )}
                 </section>
               } />
               <Route path={`${SECTION_PATHS.inspecciones}/:attemptId`} element={
-                <InspectionHistoryDetailRoute
-                  key={`inspection-history-detail:${state.userId}`}
-                  client={services.inspectionHistory}
-                />
+                versionedInspections ? (
+                  <VersionedInspectionHistoryDetailRoute
+                    key={`inspection-history-detail:${state.userId}`}
+                    client={versionedInspections.history}
+                  />
+                ) : (
+                  <InspectionHistoryDetailRoute
+                    key={`inspection-history-detail:${state.userId}`}
+                    client={services.inspectionHistory}
+                  />
+                )
               } />
             </>
           ) : null}
@@ -70,7 +97,16 @@ export function AppRoutes({ state, services }: {
           {services.assignments ? (
             <Route path={SECTION_PATHS.bandeja} element={
               <section aria-label="Bandeja del trabajador">
-                <AssignmentInbox key={state.userId} client={services.assignments} inspections={services.inspections} />
+                {versionedInspections ? (
+                  <VersionedAssignmentInbox
+                    key={state.userId}
+                    client={versionedInspections.worker}
+                    inspections={services.inspections}
+                    scopeKey={`${state.userId}:bandeja`}
+                  />
+                ) : (
+                  <AssignmentInbox key={state.userId} client={services.assignments} inspections={services.inspections} />
+                )}
               </section>
             } />
           ) : null}
