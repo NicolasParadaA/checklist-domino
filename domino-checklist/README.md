@@ -267,10 +267,10 @@ Los controles operativos se limitan a lo que admite el backend actual.
 - Las comprobaciones SQL locales con PGlite usan una sola conexión: verifican permisos
   con roles sintéticos, rechazos, rollback y reintentos secuenciales, pero no prueban
   carreras entre transacciones simultáneas ni el comportamiento alojado de PostgREST/JWT.
-- Las comprobaciones de navegador con clientes simulados no equivalen a un flujo
-  completo contra Supabase. La publicación desde los nuevos paneles y su recorrido
-  completo a 390/1280 px aún tienen validación de navegador pendiente; la comprobación
-  anterior de los paneles administrativos usó contenedores de 390/800 px.
+- En vistas de navegador de 390 y 1280 px, las rutas administrativas con clientes
+  simulados permitieron crear, editar y publicar una versión v2; tras una respuesta
+  perdida, el reintento manual envió la misma clave. La actualización de opciones no
+  reenviaba la asignación. Esto no verifica un flujo completo contra Supabase.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar. No permite
   corregir inspecciones ya enviadas, registrar cuentas, enviar invitaciones o notificaciones.
   La validación local no autoriza aplicar migraciones, publicar la rama ni desplegarla.
