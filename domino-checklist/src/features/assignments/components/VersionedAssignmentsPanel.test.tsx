@@ -11,6 +11,7 @@ import {
 
 const versionId = 'a1111111-1111-4111-8111-111111111111'
 const otherVersionId = 'a2222222-2222-4222-8222-222222222222'
+const oldVersionId = 'a3333333-3333-4333-8333-333333333333'
 const templateId = 'b1111111-1111-4111-8111-111111111111'
 const otherTemplateId = 'b2222222-2222-4222-8222-222222222222'
 const workerId = '44444444-4444-4444-8444-444444444444'
@@ -21,6 +22,15 @@ const publishedAt = '2026-12-09T10:00:00Z'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const versions: readonly VersionedPublishedAssignment[] = [
+  {
+    id: oldVersionId,
+    templateId,
+    version: 1,
+    title: 'Montacargas',
+    area: 'vehicles',
+    publishedAt: '2026-12-01T10:00:00Z',
+    answerSchema: 2,
+  },
   {
     id: versionId,
     templateId,
@@ -77,30 +87,51 @@ function deferred<T>() {
 }
 
 async function readyFields() {
-  const version = await screen.findByLabelText(/Versión publicada/)
-  await waitFor(() => expect(version).toBeEnabled())
+  const versionGroup = await screen.findByRole('radiogroup', {
+    name: /Checklist a asignar/,
+  })
+  const worker = screen.getByRole('combobox', { name: /Trabajador/ })
+  await waitFor(() => expect(worker).toBeEnabled())
   return {
-    version,
-    worker: screen.getByLabelText(/Trabajador/),
-    dueOn: screen.getByLabelText(/Fecha de vencimiento/),
-    submit: screen.getByRole('button', { name: 'Asignar checklist versionada' }),
-    refresh: screen.getByRole('button', { name: 'Actualizar opciones' }),
-    form: screen.getByRole('form', { name: 'Asignar checklist versionada' }),
+    versionGroup,
+    olderToggle: screen.getByRole('checkbox', {
+      name: 'Ver versiones antiguas',
+    }) as HTMLInputElement,
+    worker: worker as HTMLSelectElement,
+    dueOn: screen.getByLabelText(/Fecha de vencimiento/) as HTMLInputElement,
+    submit: screen.getByRole('button', {
+      name: 'Asignar checklist versionada',
+    }) as HTMLButtonElement,
+    refresh: screen.getByRole('button', {
+      name: 'Actualizar opciones',
+    }) as HTMLButtonElement,
+    form: screen.getByRole('form', {
+      name: 'Asignar checklist versionada',
+    }) as HTMLFormElement,
   }
+}
+
+async function chooseVersion(
+  user: ReturnType<typeof setupUser>,
+  name: RegExp,
+) {
+  await user.click(screen.getByRole('radio', { name }))
 }
 
 async function fillValid(
   user: ReturnType<typeof setupUser>,
   fields: Awaited<ReturnType<typeof readyFields>>,
-  overrides: Partial<{ versionId: string; workerId: string; dueOn: string }> = {},
+  overrides: Partial<{ versionName: RegExp; workerId: string; dueOn: string }> = {},
 ) {
-  await user.selectOptions(fields.version, overrides.versionId ?? versionId)
+  await chooseVersion(user, overrides.versionName ?? /Vehículos · v2/)
   await user.selectOptions(fields.worker, overrides.workerId ?? workerId)
-  fireEvent.change(fields.dueOn, { target: { value: overrides.dueOn ?? '2026-12-31' } })
+  fireEvent.change(fields.dueOn, {
+    target: { value: overrides.dueOn ?? '2026-12-31' },
+  })
 }
 
 describe('VersionedAssignmentsPanel', () => {
-  it('loads only published v2 choices and confirms a success with the returned assignment id', async () => {
+  it('loads only latest published v2 choices and confirms a success with the returned assignment id', async () => {
     const pending = deferred<VersionedAssignmentsResult<{ readonly id: string }>>()
     const create = vi.fn<VersionedAssignmentsClient['create']>(() => pending.promise)
     const client = fakeClient({ create })
@@ -109,18 +140,26 @@ describe('VersionedAssignmentsPanel', () => {
 
     const fields = await readyFields()
     expect(screen.getByRole('heading', { name: 'Asignar checklist versionada' })).toBeInTheDocument()
-    expect(fields.version.tagName).toBe('SELECT')
+    expect(screen.getByText(
+      'Elige la checklist publicada, el trabajador y la fecha de vencimiento.',
+    )).toBeInTheDocument()
+    expect(fields.versionGroup).toHaveAccessibleName('Checklist a asignar')
+    expect(within(fields.versionGroup).getAllByRole('radio').map((radio) => radio.getAttribute('value')))
+      .toEqual([versionId, otherVersionId])
+    expect(screen.queryByRole('radio', { name: /Vehículos · v1/ })).not.toBeInTheDocument()
+    expect(within(fields.versionGroup).getAllByText('Última publicada')).toHaveLength(2)
+    expect(screen.getByText(
+      'Se muestra solo la última versión publicada de cada checklist.',
+    )).toBeInTheDocument()
+    expect(fields.olderToggle).not.toBeChecked()
+    expect(fields.olderToggle).toHaveAccessibleName('Ver versiones antiguas')
+    expect(fields.olderToggle).toHaveAccessibleDescription(
+      'Muéstralas para asignar explícitamente una versión anterior.',
+    )
     expect(fields.worker.tagName).toBe('SELECT')
-    expect(fields.version).toHaveClass('min-h-11', 'w-full', 'min-w-0')
     expect(fields.worker).toHaveClass('min-h-11', 'w-full', 'min-w-0')
     expect(fields.form).toHaveClass('grid', 'gap-4')
-    expect(fields.version).toHaveDisplayValue('Selecciona una versión publicada')
     expect(fields.worker).toHaveDisplayValue('Selecciona un trabajador')
-    expect(within(fields.version).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Selecciona una versión publicada',
-      'Montacargas · Vehículos · v2',
-      'Bodega · Instalaciones · v1',
-    ])
     expect(within(fields.worker).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Selecciona un trabajador',
       'ana@example.test',
@@ -131,7 +170,7 @@ describe('VersionedAssignmentsPanel', () => {
     )
 
     await fillValid(user, fields, {
-      versionId: otherVersionId,
+      versionName: /Instalaciones · v1/,
       workerId,
       dueOn: '2028-02-29',
     })
@@ -154,7 +193,7 @@ describe('VersionedAssignmentsPanel', () => {
     expect(confirmation).toHaveTextContent(
       `Asignación versionada creada: Bodega · Instalaciones · v1 para ana@example.test vence el 2028-02-29. Identificador: ${assignmentId}.`,
     )
-    expect(fields.version).toHaveValue('')
+    expect(screen.getByRole('radio', { name: /Instalaciones · v1/ })).not.toBeChecked()
     expect(fields.worker).toHaveValue('')
     expect(fields.dueOn).toHaveValue('')
     expect(client.listPublished).toHaveBeenCalledTimes(1)
@@ -172,7 +211,7 @@ describe('VersionedAssignmentsPanel', () => {
     const fields = await readyFields()
     expect(screen.getByText('No hay versiones publicadas versionadas todavía.')).toBeInTheDocument()
     expect(screen.getByText('No hay trabajadores disponibles.')).toBeInTheDocument()
-    expect(fields.version).toHaveValue('')
+    expect(within(fields.versionGroup).queryAllByRole('radio')).toHaveLength(0)
     expect(fields.worker).toHaveValue('')
     expect(client.create).not.toHaveBeenCalled()
   })
@@ -191,11 +230,11 @@ describe('VersionedAssignmentsPanel', () => {
     expect(errors).toHaveTextContent(
       'Ingresa una fecha de vencimiento válida con el formato AAAA-MM-DD.',
     )
-    expect(fields.version).toHaveAttribute('aria-invalid', 'true')
+    expect(fields.versionGroup).toHaveAttribute('aria-invalid', 'true')
     expect(fields.worker).toHaveAttribute('aria-invalid', 'true')
     expect(fields.dueOn).toHaveAttribute('aria-invalid', 'true')
 
-    await user.selectOptions(fields.version, versionId)
+    await chooseVersion(user, /Vehículos · v2/)
     await user.selectOptions(fields.worker, workerId)
     fireEvent.change(fields.dueOn, { target: { value: '2026-02-30' } })
     await user.click(fields.submit)
@@ -206,7 +245,7 @@ describe('VersionedAssignmentsPanel', () => {
     )
     expect(nextErrors).not.toHaveTextContent('Selecciona una versión publicada vigente.')
     expect(nextErrors).not.toHaveTextContent('Selecciona un trabajador vigente.')
-    expect(fields.version).not.toHaveAttribute('aria-invalid')
+    expect(fields.versionGroup).not.toHaveAttribute('aria-invalid')
     expect(fields.worker).not.toHaveAttribute('aria-invalid')
     expect(fields.dueOn).toHaveAttribute('aria-invalid', 'true')
     expect(fields.dueOn).toHaveAccessibleDescription(
@@ -376,7 +415,7 @@ describe('VersionedAssignmentsPanel', () => {
       expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
       expect(client.listPublished).toHaveBeenCalledTimes(1)
       expect(client.listWorkers).toHaveBeenCalledTimes(1)
-      expect(fields.version).toHaveValue(versionId)
+      expect(screen.getByRole('radio', { name: /Vehículos · v2/ })).toBeChecked()
       expect(fields.worker).toHaveValue(workerId)
       expect(fields.dueOn).toHaveValue('2026-12-31')
       const submit = screen.getByRole('button', { name: 'Asignar checklist versionada' })
@@ -446,6 +485,7 @@ describe('VersionedAssignmentsPanel', () => {
     expect(screen.queryByText(
       'No pudimos cargar las versiones publicadas y los trabajadores.',
     )).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Vehículos · v2/ })).toBeEnabled()
     expect(client.listPublished).toHaveBeenCalledTimes(2)
     expect(client.listWorkers).toHaveBeenCalledTimes(2)
     expect(client.create).not.toHaveBeenCalled()
@@ -493,13 +533,15 @@ describe('VersionedAssignmentsPanel', () => {
     expect(screen.getByRole('button', { name: 'Asignando…' })).toBeDisabled()
 
     view.rerender(<VersionedAssignmentsPanel client={second} />)
-    await waitFor(() => expect(screen.getByLabelText(/Versión publicada/)).toBeEnabled())
+    await waitFor(() => expect(
+      screen.getByRole('button', { name: 'Asignar checklist versionada' }),
+    ).toBeEnabled())
     expect(second.listPublished).toHaveBeenCalledTimes(1)
     expect(second.listWorkers).toHaveBeenCalledTimes(1)
     expect(second.create).not.toHaveBeenCalled()
     expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText(/Versión publicada/)).toHaveValue('')
-    expect(screen.getByLabelText(/Trabajador/)).toHaveValue('')
+    expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: /Trabajador/ })).toHaveValue('')
     expect(screen.getByLabelText(/Fecha de vencimiento/)).toHaveValue('')
 
     await act(async () => {
@@ -528,5 +570,179 @@ describe('VersionedAssignmentsPanel', () => {
     })
     expect(create).toHaveBeenCalledTimes(1)
     expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
+  })
+
+  it('shows only the latest version per templateId even with duplicate titles and reveals old versions only via the toggle', async () => {
+    const duplicateTitles: readonly VersionedPublishedAssignment[] = [
+      {
+        id: oldVersionId,
+        templateId,
+        version: 1,
+        title: 'Montacargas',
+        area: 'vehicles',
+        publishedAt: '2026-12-01T10:00:00Z',
+        answerSchema: 2,
+      },
+      {
+        id: versionId,
+        templateId,
+        version: 2,
+        title: 'Montacargas',
+        area: 'vehicles',
+        publishedAt,
+        answerSchema: 2,
+      },
+      {
+        id: otherVersionId,
+        templateId: otherTemplateId,
+        version: 1,
+        title: 'Montacargas',
+        area: 'premises',
+        publishedAt,
+        answerSchema: 2,
+      },
+    ]
+    const client = fakeClient({
+      listPublished: vi.fn(async () => ({ ok: true as const, data: duplicateTitles })),
+    })
+    const user = setupUser()
+    render(<VersionedAssignmentsPanel client={client} />)
+    const fields = await readyFields()
+
+    expect(within(fields.versionGroup).getAllByRole('radio').map((radio) => radio.getAttribute('value')))
+      .toEqual([versionId, otherVersionId])
+    expect(screen.getByRole('radio', { name: /Vehículos · v2/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Instalaciones · v1/ })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Vehículos · v1/ })).not.toBeInTheDocument()
+    expect(within(fields.versionGroup).getAllByText('Última publicada')).toHaveLength(2)
+    expect(fields.olderToggle).not.toBeChecked()
+    expect(screen.getByText('Se muestra solo la última versión publicada de cada checklist.'))
+      .toBeInTheDocument()
+
+    await user.click(fields.olderToggle)
+    expect(fields.olderToggle).toBeChecked()
+    expect(screen.getByText(
+      'Se muestran todas las versiones publicadas porque activaste «Ver versiones antiguas».',
+    )).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Vehículos · v1/ })).toBeInTheDocument()
+    expect(fields.olderToggle).toHaveAccessibleDescription(
+      'Mostrando versiones anteriores publicadas.',
+    )
+    const olderGroup = screen.getByRole('radiogroup', { name: 'Versiones antiguas' })
+    expect(within(olderGroup).getByRole('radio', { name: /Vehículos · v1/ })).toBeInTheDocument()
+    expect(within(olderGroup).getByText('Versión antigua')).toBeInTheDocument()
+    expect(within(fields.versionGroup).getAllByText('Última publicada')).toHaveLength(2)
+  })
+
+  it('allows explicit older-version assignment and shows its summary and amber warning states', async () => {
+    const create = vi.fn<VersionedAssignmentsClient['create']>(
+      async () => ({ ok: true, data: { id: assignmentId } }),
+    )
+    const client = fakeClient({ create })
+    const user = setupUser()
+    render(<VersionedAssignmentsPanel client={client} />)
+    const fields = await readyFields()
+    const summary = screen.getByRole('complementary', {
+      name: 'Resumen de la asignación',
+    })
+
+    expect(within(summary).getAllByText('Sin seleccionar')).toHaveLength(2)
+    expect(within(summary).getByText('Sin definir')).toBeInTheDocument()
+    expect(within(summary).queryByText('Asignarás una versión antigua.'))
+      .not.toBeInTheDocument()
+
+    await chooseVersion(user, /Vehículos · v2/)
+    expect(within(summary).getByText('Montacargas')).toBeInTheDocument()
+    expect(within(summary).getByText('Vehículos · v2 · Última publicada')).toBeInTheDocument()
+    expect(within(summary).queryByText('Asignarás una versión antigua.'))
+      .not.toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: /Vehículos · v1/ })).not.toBeInTheDocument()
+
+    await user.click(fields.olderToggle)
+    await chooseVersion(user, /Vehículos · v1/)
+    expect(within(summary).getByText('Montacargas')).toBeInTheDocument()
+    expect(within(summary).getByText('Versión antigua · v1')).toBeInTheDocument()
+    expect(within(summary).getByText('Vehículos · v1')).toBeInTheDocument()
+    expect(within(summary).getByText('Asignarás una versión antigua.')).toBeInTheDocument()
+    expect(within(summary).getByText('La última publicada de esta checklist es v2.'))
+      .toBeInTheDocument()
+    expect(screen.getByText('Versión antigua seleccionada explícitamente.')).toBeInTheDocument()
+
+    await user.selectOptions(fields.worker, workerId)
+    fireEvent.change(fields.dueOn, { target: { value: '2027-01-05' } })
+    expect(within(summary).getByText('ana@example.test')).toBeInTheDocument()
+    expect(within(summary).getByText('2027-01-05')).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+
+    await user.click(fields.submit)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][0]).toMatchObject({
+      versionId: oldVersionId,
+      workerId,
+      dueOn: '2027-01-05',
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      `Asignación versionada creada: Montacargas · Vehículos · v1 para ana@example.test vence el 2027-01-05. Identificador: ${assignmentId}.`,
+    )
+  })
+
+  it('clears a hidden old-version selection and rotates the creation key when old versions are hidden again', async () => {
+    const randomUuid = vi.spyOn(crypto, 'randomUUID')
+    try {
+      const client = fakeClient()
+      const user = setupUser()
+      render(<VersionedAssignmentsPanel client={client} />)
+      const fields = await readyFields()
+
+      const beforeToggleOn = randomUuid.mock.calls.length
+      await user.click(fields.olderToggle)
+      expect(randomUuid.mock.calls.length).toBe(beforeToggleOn)
+
+      const beforeOldSelection = randomUuid.mock.calls.length
+      await chooseVersion(user, /Vehículos · v1/)
+      expect(randomUuid.mock.calls.length).toBe(beforeOldSelection + 1)
+      expect(screen.getByRole('radio', { name: /Vehículos · v1/ })).toBeChecked()
+      expect(screen.getByText('Asignarás una versión antigua.')).toBeInTheDocument()
+
+      const beforeHide = randomUuid.mock.calls.length
+      await user.click(fields.olderToggle)
+      expect(randomUuid.mock.calls.length).toBe(beforeHide + 1)
+      expect(fields.olderToggle).not.toBeChecked()
+      expect(screen.queryByRole('radio', { name: /Vehículos · v1/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('radio', { checked: true })).not.toBeInTheDocument()
+      expect(screen.queryByText('Asignarás una versión antigua.')).not.toBeInTheDocument()
+      expect(client.create).not.toHaveBeenCalled()
+      expect(screen.queryByText(/Asignación versionada creada/)).not.toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /Vehículos · v2/ })).toBeEnabled()
+    } finally {
+      randomUuid.mockRestore()
+    }
+  })
+
+  it('keeps a latest-version selection and its creation key when old versions are hidden', async () => {
+    const randomUuid = vi.spyOn(crypto, 'randomUUID')
+    try {
+      const client = fakeClient()
+      const user = setupUser()
+      render(<VersionedAssignmentsPanel client={client} />)
+      const fields = await readyFields()
+      await chooseVersion(user, /Vehículos · v2/)
+
+      const beforeToggles = randomUuid.mock.calls.length
+      await user.click(fields.olderToggle)
+      await user.click(fields.olderToggle)
+      expect(randomUuid.mock.calls.length).toBe(beforeToggles)
+      expect(screen.getByRole('radio', { name: /Vehículos · v2/ })).toBeChecked()
+      const summary = screen.getByRole('complementary', {
+        name: 'Resumen de la asignación',
+      })
+      expect(within(summary).getByText('Vehículos · v2 · Última publicada'))
+        .toBeInTheDocument()
+      expect(within(summary).queryByText('Asignarás una versión antigua.'))
+        .not.toBeInTheDocument()
+      expect(client.create).not.toHaveBeenCalled()
+    } finally {
+      randomUuid.mockRestore()
+    }
   })
 })

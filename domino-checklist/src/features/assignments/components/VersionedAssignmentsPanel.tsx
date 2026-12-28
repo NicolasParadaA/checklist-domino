@@ -13,7 +13,10 @@ import {
   useVersionedAssignmentsPanel,
   type VersionedAssignmentsNotice,
 } from '../hooks/useVersionedAssignmentsPanel'
-import type { VersionedAssignmentFieldErrors } from '../model/versionedAssignmentRules'
+import {
+  latestPublishedVersions,
+  type VersionedAssignmentFieldErrors,
+} from '../model/versionedAssignmentRules'
 
 export type VersionedAssignmentsPanelProps = {
   readonly client: VersionedAssignmentsClient
@@ -104,6 +107,7 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
   const {
     versions,
     workers,
+    showOlder,
     load,
     loadFailure,
     versionId,
@@ -114,12 +118,21 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
     recovery,
     notice,
     changeVersion,
+    changeShowOlder,
     changeWorker,
     changeDueOn,
     refresh,
     submit: submitAssignment,
   } = useVersionedAssignmentsPanel(client)
   const headingId = useId()
+  const checklistHeadingId = `${headingId}-checklist`
+  const checklistHelpId = `${headingId}-checklist-help`
+  const olderToggleId = `${headingId}-older`
+  const olderHelpId = `${headingId}-older-help`
+  const olderHeadingId = `${headingId}-older-heading`
+  const workerHeadingId = `${headingId}-worker`
+  const summaryHeadingId = `${headingId}-summary`
+  const versionGroupId = `${headingId}-versions`
   const helpId = `${headingId}-date-help`
   const errorPrefix = `${headingId}-field`
   const fieldsDisabled = submitting || load !== 'ready'
@@ -130,111 +143,377 @@ export function VersionedAssignmentsPanel({ client }: VersionedAssignmentsPanelP
   const workerErrorId = `${errorPrefix}-worker-error`
   const dateErrorId = `${errorPrefix}-date-error`
 
+  const latestVersions = latestPublishedVersions(versions)
+  const latestByTemplate = new Map(
+    latestVersions.map((version) => [version.templateId, version]),
+  )
+  const latestOptions = versions.filter(
+    (version) => latestByTemplate.get(version.templateId) === version,
+  )
+  const olderOptions = versions.filter(
+    (version) => latestByTemplate.get(version.templateId) !== version,
+  )
+  const selectedVersion = versions.find((version) => version.id === versionId)
+  const selectedWorker = workers.find((worker) => worker.id === workerId)
+  const latestForSelection = selectedVersion
+    ? latestByTemplate.get(selectedVersion.templateId)
+    : undefined
+  const selectedIsOlder = Boolean(
+    selectedVersion && latestForSelection
+      && selectedVersion.version < latestForSelection.version,
+  )
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void submitAssignment()
   }
 
+  function renderVersionOption(
+    version: VersionedPublishedAssignment,
+    isLatest: boolean,
+  ) {
+    const checked = version.id === versionId
+    const cardTone = checked
+      ? isLatest
+        ? 'border-blue-600 bg-blue-50'
+        : 'border-amber-500 bg-amber-50'
+      : 'border-slate-300 bg-white hover:border-blue-300'
+    return (
+      <label
+        key={version.id}
+        className={`flex min-w-0 items-start gap-3 rounded-xl border-2 p-3 transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-600 ${cardTone} ${fieldsDisabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
+      >
+        <input
+          type="radio"
+          name={versionGroupId}
+          value={version.id}
+          checked={checked}
+          disabled={fieldsDisabled}
+          onChange={() => changeVersion(version.id)}
+          className="mt-1 h-4 w-4 shrink-0 accent-blue-700"
+        />
+        <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-2">
+          <span className="min-w-0">
+            <span className="block text-base font-semibold text-slate-950 wrap-anywhere">
+              {version.title}
+            </span>
+            <span className="block text-sm text-slate-600">
+              {`${AREA_LABELS[version.area]} · v${version.version}`}
+            </span>
+          </span>
+          <span
+            className={`w-fit rounded-full px-2 py-1 text-xs font-semibold ${
+              isLatest
+                ? 'bg-green-50 text-green-700'
+                : 'bg-amber-100 text-amber-800'
+            }`}
+          >
+            {isLatest ? 'Última publicada' : 'Versión antigua'}
+          </span>
+        </span>
+      </label>
+    )
+  }
+
   return (
     <section
-      className="grid gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-slate-900 sm:p-6"
+      className="grid min-w-0 gap-4 text-slate-900"
       aria-labelledby={headingId}
     >
-      <h2 id={headingId} className="m-0 text-xl font-semibold">Asignar checklist versionada</h2>
+      <header className="grid min-w-0 gap-1 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+        <h2
+          id={headingId}
+          className="m-0 text-2xl font-bold tracking-tight text-slate-950 wrap-anywhere"
+        >
+          Asignar checklist versionada
+        </h2>
+        <p className="m-0 text-sm text-slate-600">
+          Elige la checklist publicada, el trabajador y la fecha de vencimiento.
+        </p>
+      </header>
       {load === 'loading' && (
-        <p role="status" className="m-0">Cargando versiones publicadas y trabajadores…</p>
+        <p role="status" className="m-0">
+          Cargando versiones publicadas y trabajadores…
+        </p>
       )}
-      {load === 'error' && <Message severity="error" text={loadErrorMessage(loadFailure)} />}
-      <form className="grid gap-4" aria-labelledby={headingId} onSubmit={submit} noValidate>
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-            <span>Versión publicada <span aria-hidden="true">*</span></span>
-            <select
-              className="p-inputtext p-component min-h-11 w-full min-w-0"
-              required
-              value={versionId}
-              disabled={fieldsDisabled}
-              aria-invalid={validation.version || undefined}
-              aria-describedby={validation.version ? versionErrorId : undefined}
-              onChange={(event) => changeVersion(event.target.value)}
-            >
-              <option value="">Selecciona una versión publicada</option>
-              {versions.map((version) => (
-                <option key={version.id} value={version.id}>{versionLabel(version)}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-            <span>Trabajador <span aria-hidden="true">*</span></span>
-            <select
-              className="p-inputtext p-component min-h-11 w-full min-w-0"
-              required
-              value={workerId}
-              disabled={fieldsDisabled}
-              aria-invalid={validation.worker || undefined}
-              aria-describedby={validation.worker ? workerErrorId : undefined}
-              onChange={(event) => changeWorker(event.target.value)}
-            >
-              <option value="">Selecciona un trabajador</option>
-              {workers.map((worker) => (
-                <option key={worker.id} value={worker.id}>{workerLabel(worker)}</option>
-              ))}
-            </select>
-          </label>
-          <div className="grid min-w-0 gap-1">
-            <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
-              <span>Fecha de vencimiento <span aria-hidden="true">*</span></span>
-              <InputText
-                className="min-h-11 w-full min-w-0"
-                required
-                type="date"
-                value={dueOn}
-                disabled={fieldsDisabled}
-                aria-invalid={validation.date || undefined}
-                aria-describedby={validation.date ? `${helpId} ${dateErrorId}` : helpId}
-                onChange={(event) => changeDueOn(event.target.value)}
-              />
-            </label>
-            <p id={helpId} className="m-0 text-xs text-slate-600">
-              Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.
-            </p>
-          </div>
-          {load === 'ready' && versions.length === 0 && (
-            <p className="m-0">No hay versiones publicadas versionadas todavía.</p>
-          )}
-          {load === 'ready' && workers.length === 0 && (
-            <p className="m-0">No hay trabajadores disponibles.</p>
-          )}
-        </div>
+      {load === 'error' && (
+        <Message severity="error" text={loadErrorMessage(loadFailure)} />
+      )}
+      <form
+        className="grid min-w-0 gap-4"
+        aria-labelledby={headingId}
+        onSubmit={submit}
+        noValidate
+      >
         {fieldErrors.length > 0 && (
           <div
             role="alert"
             className="flex min-w-0 flex-col gap-1 rounded-xl border border-solid border-red-200 bg-red-50 p-3 text-sm text-red-950"
           >
             {fieldErrors.map((error) => (
-              <p key={error.id} id={error.id} className="m-0 wrap-anywhere">{error.text}</p>
+              <p key={error.id} id={error.id} className="m-0 wrap-anywhere">
+                {error.text}
+              </p>
             ))}
           </div>
         )}
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button
-            type="submit"
-            label={submitting ? 'Asignando…' : 'Asignar checklist versionada'}
-            disabled={submitDisabled}
-            className="min-h-11 w-full sm:w-auto"
-          />
-          <Button
-            type="button"
-            label="Actualizar opciones"
-            outlined
-            disabled={submitting || load === 'loading'}
-            onClick={() => void refresh()}
-            className="min-h-11 w-full sm:w-auto"
-          />
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
+          <div className="grid min-w-0 gap-4">
+            <section
+              aria-labelledby={checklistHeadingId}
+              className="grid min-w-0 gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-blue-700"
+                >
+                  1
+                </span>
+                <div className="min-w-0">
+                  <h3
+                    id={checklistHeadingId}
+                    className="m-0 text-base font-semibold text-slate-950"
+                  >
+                    Checklist a asignar
+                  </h3>
+                  <p id={checklistHelpId} className="m-0 mt-1 text-sm text-slate-600">
+                    {showOlder
+                      ? 'Se muestran todas las versiones publicadas porque activaste «Ver versiones antiguas».'
+                      : 'Se muestra solo la última versión publicada de cada checklist.'}
+                  </p>
+                </div>
+              </div>
+              {load === 'ready' && versions.length === 0 && (
+                <p className="m-0 text-sm text-slate-600">
+                  No hay versiones publicadas versionadas todavía.
+                </p>
+              )}
+              <div
+                role="radiogroup"
+                aria-labelledby={checklistHeadingId}
+                aria-describedby={validation.version
+                  ? `${checklistHelpId} ${versionErrorId}`
+                  : checklistHelpId}
+                aria-invalid={validation.version || undefined}
+                className="grid min-w-0 gap-2"
+              >
+                {latestOptions.map((version) => renderVersionOption(version, true))}
+              </div>
+              <div className="flex items-start gap-3 rounded-xl border border-solid border-slate-200 bg-slate-50 p-3">
+                <input
+                  id={olderToggleId}
+                  type="checkbox"
+                  checked={showOlder}
+                  disabled={fieldsDisabled}
+                  aria-describedby={olderHelpId}
+                  onChange={(event) => changeShowOlder(event.target.checked)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-blue-700"
+                />
+                <div className="grid min-w-0 gap-1">
+                  <label
+                    htmlFor={olderToggleId}
+                    className={`text-sm font-semibold text-slate-900 ${fieldsDisabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                  >
+                    Ver versiones antiguas
+                  </label>
+                  <p id={olderHelpId} className="m-0 text-xs text-slate-600">
+                    {showOlder
+                      ? 'Mostrando versiones anteriores publicadas.'
+                      : 'Muéstralas para asignar explícitamente una versión anterior.'}
+                  </p>
+                </div>
+              </div>
+              {showOlder && olderOptions.length > 0 && (
+                <div className="grid min-w-0 gap-2">
+                  <h4
+                    id={olderHeadingId}
+                    className="m-0 text-xs font-semibold uppercase tracking-wide text-amber-800"
+                  >
+                    Versiones antiguas
+                  </h4>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby={olderHeadingId}
+                    aria-describedby={validation.version ? versionErrorId : undefined}
+                    aria-invalid={validation.version || undefined}
+                    className="grid min-w-0 gap-2"
+                  >
+                    {olderOptions.map((version) => renderVersionOption(version, false))}
+                  </div>
+                </div>
+              )}
+              {showOlder && olderOptions.length === 0 && (
+                <p className="m-0 text-sm text-slate-600">
+                  No hay versiones anteriores publicadas.
+                </p>
+              )}
+            </section>
+            <section
+              aria-labelledby={workerHeadingId}
+              className="grid min-w-0 gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-sm font-semibold text-blue-700"
+                >
+                  2
+                </span>
+                <h3
+                  id={workerHeadingId}
+                  className="m-0 text-base font-semibold text-slate-950"
+                >
+                  Trabajador y vencimiento
+                </h3>
+              </div>
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                  <span>
+                    Trabajador <span aria-hidden="true">*</span>
+                  </span>
+                  <select
+                    className="p-inputtext p-component min-h-11 w-full min-w-0"
+                    required
+                    value={workerId}
+                    disabled={fieldsDisabled}
+                    aria-invalid={validation.worker || undefined}
+                    aria-describedby={validation.worker ? workerErrorId : undefined}
+                    onChange={(event) => changeWorker(event.target.value)}
+                  >
+                    <option value="">Selecciona un trabajador</option>
+                    {workers.map((worker) => (
+                      <option key={worker.id} value={worker.id}>
+                        {workerLabel(worker)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="grid min-w-0 gap-1">
+                  <label className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                    <span>
+                      Fecha de vencimiento <span aria-hidden="true">*</span>
+                    </span>
+                    <InputText
+                      className="min-h-11 w-full min-w-0"
+                      required
+                      type="date"
+                      value={dueOn}
+                      disabled={fieldsDisabled}
+                      aria-invalid={validation.date || undefined}
+                      aria-describedby={validation.date
+                        ? `${helpId} ${dateErrorId}`
+                        : helpId}
+                      onChange={(event) => changeDueOn(event.target.value)}
+                    />
+                  </label>
+                  <p id={helpId} className="m-0 text-xs text-slate-600">
+                    Fecha del calendario; se guarda tal cual, sin convertirla a otra zona horaria.
+                  </p>
+                </div>
+              </div>
+              {load === 'ready' && workers.length === 0 && (
+                <p className="m-0 text-sm text-slate-600">
+                  No hay trabajadores disponibles.
+                </p>
+              )}
+              <p className="m-0 text-xs text-slate-600">
+                Solo se asignan versiones publicadas con respuestas configurables.
+              </p>
+            </section>
+          </div>
+          <aside
+            aria-labelledby={summaryHeadingId}
+            className="grid min-w-0 content-start gap-4 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+          >
+            <h3 id={summaryHeadingId} className="m-0 text-lg font-semibold text-slate-950">
+              Resumen de la asignación
+            </h3>
+            <div className="grid min-w-0 gap-4 border-t border-solid border-slate-200 pt-4">
+              <div className="grid min-w-0 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Checklist
+                </span>
+                {selectedVersion ? (
+                  <>
+                    <span className="text-base font-semibold text-slate-950 wrap-anywhere">
+                      {selectedVersion.title}
+                    </span>
+                    {selectedIsOlder ? (
+                      <>
+                        <span className="w-fit rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-800">
+                          {`Versión antigua · v${selectedVersion.version}`}
+                        </span>
+                        <span className="text-sm text-slate-600">
+                          {`${AREA_LABELS[selectedVersion.area]} · v${selectedVersion.version}`}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-sm text-slate-600">
+                        {`${AREA_LABELS[selectedVersion.area]} · v${selectedVersion.version} · Última publicada`}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-sm text-slate-600">Sin seleccionar</span>
+                )}
+              </div>
+              {selectedIsOlder && latestForSelection && (
+                <div className="grid min-w-0 gap-1 rounded-xl border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p className="m-0 font-semibold">Asignarás una versión antigua.</p>
+                  <p className="m-0">
+                    {`La última publicada de esta checklist es v${latestForSelection.version}.`}
+                  </p>
+                </div>
+              )}
+              <div className="grid min-w-0 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Trabajador
+                </span>
+                <span className="text-sm font-semibold text-slate-950 wrap-anywhere">
+                  {selectedWorker ? workerLabel(selectedWorker) : 'Sin seleccionar'}
+                </span>
+              </div>
+              <div className="grid min-w-0 gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Vence el
+                </span>
+                <span className="text-sm font-semibold text-slate-950">
+                  {dueOn || 'Sin definir'}
+                </span>
+              </div>
+            </div>
+            <p className="m-0 rounded-xl border border-solid border-blue-200 bg-blue-50 p-3 text-xs text-blue-950">
+              Al confirmar, la asignación aparecerá en la bandeja del trabajador.
+            </p>
+            <div className="grid min-w-0 gap-2">
+              <Button
+                type="submit"
+                label={submitting ? 'Asignando…' : 'Asignar checklist versionada'}
+                disabled={submitDisabled}
+                className="min-h-11 w-full"
+              />
+              {selectedIsOlder && (
+                <p className="m-0 text-xs font-semibold text-amber-800">
+                  Versión antigua seleccionada explícitamente.
+                </p>
+              )}
+            </div>
+            <div className="grid min-w-0 gap-2">
+              <Button
+                type="button"
+                label="Actualizar opciones"
+                outlined
+                disabled={submitting || load === 'loading'}
+                onClick={() => void refresh()}
+                className="min-h-11 w-full"
+              />
+              <p className="m-0 text-xs text-slate-600">
+                Vuelve a consultar las listas autoritativas sin reenviar asignaciones. Si no se puede confirmar el envío, no se reenviará automáticamente.
+              </p>
+            </div>
+          </aside>
         </div>
-        <p className="m-0 text-sm text-slate-600">
-          Solo se asignan versiones publicadas con respuestas configurables. «Actualizar opciones» vuelve a consultar las listas autoritativas sin reenviar asignaciones.
-        </p>
       </form>
       {message && <Message severity={message.severity} text={message.text} />}
     </section>

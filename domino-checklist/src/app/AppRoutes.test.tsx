@@ -823,8 +823,10 @@ describe('AppRoutes adapter composition', () => {
 
     expect(await screen.findByRole('heading', { name: 'Asignar checklist versionada' }))
       .toBeInTheDocument()
-    const versionSelect = await screen.findByLabelText(/Versión publicada/)
-    await waitFor(() => expect(versionSelect).toBeEnabled())
+    const versionOption = await screen.findByRole('radio', {
+      name: /Montacargas configurable.*Vehículos.*v2/,
+    })
+    await waitFor(() => expect(versionOption).toBeEnabled())
     expect(fakes.versionedAssignmentsListPublished).toHaveBeenCalledExactlyOnceWith()
     expect(fakes.versionedAssignmentsListWorkers).toHaveBeenCalledExactlyOnceWith()
     expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
@@ -832,8 +834,8 @@ describe('AppRoutes adapter composition', () => {
     expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
     expect(fakes.templatesList).not.toHaveBeenCalled()
 
-    await user.selectOptions(versionSelect, versionedAssignmentVersionId)
-    await user.selectOptions(screen.getByLabelText(/Trabajador/), workerId)
+    await user.click(versionOption)
+    await user.selectOptions(screen.getByRole('combobox', { name: /Trabajador/ }), workerId)
     fireEvent.change(screen.getByLabelText(/Fecha de vencimiento/), {
       target: { value: '2026-12-31' },
     })
@@ -883,10 +885,12 @@ describe('AppRoutes adapter composition', () => {
     })
     renderRoutes(assignments.services, adminState, '/asignaciones')
     const user = userEvent.setup({ delay: null })
-    const versionSelect = await screen.findByLabelText(/Versión publicada/)
-    await waitFor(() => expect(versionSelect).toBeEnabled())
-    await user.selectOptions(versionSelect, versionedAssignmentVersionId)
-    await user.selectOptions(screen.getByLabelText(/Trabajador/), workerId)
+    const versionOption = await screen.findByRole('radio', {
+      name: /Montacargas configurable.*Vehículos.*v2/,
+    })
+    await waitFor(() => expect(versionOption).toBeEnabled())
+    await user.click(versionOption)
+    await user.selectOptions(screen.getByRole('combobox', { name: /Trabajador/ }), workerId)
     fireEvent.change(screen.getByLabelText(/Fecha de vencimiento/), {
       target: { value: '2026-12-31' },
     })

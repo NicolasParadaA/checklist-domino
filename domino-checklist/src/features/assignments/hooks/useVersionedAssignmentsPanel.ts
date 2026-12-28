@@ -8,7 +8,9 @@ import type {
   VersionedPublishedAssignment,
 } from '../api/versionedAssignmentsClient'
 import {
+  latestPublishedVersions,
   validateVersionedAssignmentChoice,
+  visiblePublishedVersions,
   type VersionedAssignmentFieldErrors,
 } from '../model/versionedAssignmentRules'
 
@@ -38,6 +40,7 @@ type PanelState = {
   readonly loadFailure: VersionedAssignmentsFailureReason | null
   readonly versions: readonly VersionedPublishedAssignment[]
   readonly workers: readonly VersionedAssignmentWorker[]
+  readonly showOlder: boolean
   readonly versionId: string
   readonly workerId: string
   readonly dueOn: string
@@ -65,6 +68,7 @@ function initialState(source: Source): PanelState {
     loadFailure: null,
     versions: [],
     workers: [],
+    showOlder: false,
     versionId: '',
     workerId: '',
     dueOn: '',
@@ -144,15 +148,21 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
         if (previous.source !== source) return previous
         const versions = published.data
         const workers = available.data
+        const visible = visiblePublishedVersions(versions, previous.showOlder)
+        const selectedIsVisible = visible.some((entry) => entry.id === previous.versionId)
+        const selectedIsPublished = versions.some((entry) => entry.id === previous.versionId)
+        const hidingRemovedSelection = previous.versionId !== ''
+          && !selectedIsVisible && selectedIsPublished
         return {
           ...previous,
           load: 'ready',
           loadFailure: null,
           versions,
           workers,
-          versionId: versions.some((entry) => entry.id === previous.versionId)
-            ? previous.versionId
-            : '',
+          versionId: selectedIsVisible ? previous.versionId : '',
+          creationKey: hidingRemovedSelection
+            ? newCreationKey()
+            : previous.creationKey,
           workerId: workers.some((entry) => entry.id === previous.workerId)
             ? previous.workerId
             : '',
@@ -192,10 +202,37 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
     setState((previous) => {
       if (previous.source !== activeSource || previous.load !== 'ready'
         || previous.submitting) return previous
+      const visible = visiblePublishedVersions(previous.versions, previous.showOlder)
+      if (value !== '' && !visible.some((entry) => entry.id === value)) return previous
       return {
         ...previous,
         versionId: value,
         creationKey: nextCreationKey,
+        validation: { ...previous.validation, version: false },
+        notice: previous.recovery === 'none' ? null : previous.notice,
+      }
+    })
+  }
+
+  function changeShowOlder(value: boolean) {
+    const snapshot = state.source === activeSource ? state : initialState(activeSource)
+    const latest = latestPublishedVersions(snapshot.versions)
+    const clearingHiddenSelection = !value && snapshot.versionId !== ''
+      && !latest.some((entry) => entry.id === snapshot.versionId)
+    const nextCreationKey = clearingHiddenSelection ? newCreationKey() : null
+    setState((previous) => {
+      if (previous.source !== activeSource || previous.load !== 'ready'
+        || previous.submitting || previous.showOlder === value) return previous
+      if (value) return { ...previous, showOlder: true }
+      const visible = visiblePublishedVersions(previous.versions, false)
+      const hidesSelection = previous.versionId !== ''
+        && !visible.some((entry) => entry.id === previous.versionId)
+      if (!hidesSelection) return { ...previous, showOlder: false }
+      return {
+        ...previous,
+        showOlder: false,
+        versionId: '',
+        creationKey: nextCreationKey ?? newCreationKey(),
         validation: { ...previous.validation, version: false },
         notice: previous.recovery === 'none' ? null : previous.notice,
       }
@@ -239,11 +276,12 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
     if (snapshot.load !== 'ready' || snapshot.submitting || snapshot.recovery !== 'none') {
       return
     }
+    const visibleVersions = visiblePublishedVersions(snapshot.versions, snapshot.showOlder)
     const validation = validateVersionedAssignmentChoice({
       versionId: snapshot.versionId,
       workerId: snapshot.workerId,
       dueOn: snapshot.dueOn,
-      versionIds: snapshot.versions.map((entry) => entry.id),
+      versionIds: visibleVersions.map((entry) => entry.id),
       workerIds: snapshot.workers.map((entry) => entry.id),
     })
     if (validation.version || validation.worker || validation.date) {
@@ -252,7 +290,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
         : { ...previous, validation, notice: null })
       return
     }
-    const version = snapshot.versions.find((entry) => entry.id === snapshot.versionId)
+    const version = visibleVersions.find((entry) => entry.id === snapshot.versionId)
     const worker = snapshot.workers.find((entry) => entry.id === snapshot.workerId)
     if (!version || !worker) return
 
@@ -345,8 +383,9 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
   }
 
   return {
-    versions: current.versions,
+    versions: visiblePublishedVersions(current.versions, current.showOlder),
     workers: current.workers,
+    showOlder: current.showOlder,
     load: current.load,
     loadFailure: current.loadFailure,
     versionId: current.versionId,
@@ -357,6 +396,7 @@ export function useVersionedAssignmentsPanel(client: VersionedAssignmentsClient)
     recovery: current.recovery,
     notice: current.notice,
     changeVersion,
+    changeShowOlder,
     changeWorker,
     changeDueOn,
     refresh,

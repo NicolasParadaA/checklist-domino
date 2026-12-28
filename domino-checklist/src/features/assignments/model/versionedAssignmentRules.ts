@@ -1,4 +1,5 @@
 import { UUID_PATTERN } from '../../../shared/kernel/identifiers'
+import type { VersionedPublishedAssignment } from '../api/versionedAssignmentsClient'
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 
@@ -42,4 +43,34 @@ export function validateVersionedAssignmentChoice(
     worker: !choice.workerIds.includes(choice.workerId),
     date: !isFiniteCalendarDate(choice.dueOn),
   }
+}
+
+/**
+ * Latest published version per templateId, chosen by highest numeric version
+ * (never by title), preserving the server's relative order among survivors.
+ */
+export function latestPublishedVersions<T extends VersionedPublishedAssignment>(
+  versions: readonly T[],
+): T[] {
+  const latestByTemplate = new Map<string, T>()
+  for (const candidate of versions) {
+    const current = latestByTemplate.get(candidate.templateId)
+    if (!current || candidate.version > current.version) {
+      latestByTemplate.set(candidate.templateId, candidate)
+    }
+  }
+  return versions.filter(
+    (candidate) => latestByTemplate.get(candidate.templateId) === candidate,
+  )
+}
+
+/**
+ * Assignment catalog: latest published versions only by default, or every
+ * published version when older versions are explicitly revealed.
+ */
+export function visiblePublishedVersions<T extends VersionedPublishedAssignment>(
+  versions: readonly T[],
+  showOlder: boolean,
+): T[] {
+  return showOlder ? [...versions] : latestPublishedVersions(versions)
 }
