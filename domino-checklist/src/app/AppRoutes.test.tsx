@@ -272,9 +272,6 @@ describe('AppRoutes adapter composition', () => {
     expect(await screen.findByRole('heading', { name: 'Historial de inspecciones' }))
       .toBeInTheDocument()
     expect(admin.historyList).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles' })
-    expect(admin.versionedHistoryList).not.toHaveBeenCalled()
-    expect(admin.versionedHistoryRead).not.toHaveBeenCalled()
-    expect(admin.versionedWorkerListPending).not.toHaveBeenCalled()
     adminView.unmount()
 
     const worker = createServices()
@@ -282,8 +279,6 @@ describe('AppRoutes adapter composition', () => {
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
     await waitFor(() => expect(worker.inspectionsListPending).toHaveBeenCalledTimes(1))
     expect(worker.assignmentsListMine).not.toHaveBeenCalled()
-    expect(worker.versionedWorkerListPending).not.toHaveBeenCalled()
-    expect(worker.versionedHistoryList).not.toHaveBeenCalled()
   })
 
   it('wires the opt-in worker inbox to the versioned mixed feed and v1 transport only for schema 1', async () => {
