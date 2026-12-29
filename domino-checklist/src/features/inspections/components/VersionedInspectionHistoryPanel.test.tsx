@@ -159,6 +159,23 @@ function deferred<T>() {
 }
 
 describe('versioned administrator inspection history', () => {
+  it.each([
+    ['passed', 100, 'Aprobado', 'text-green-700', 'pi-check-circle'],
+    ['failed', 66.67, 'No aprobado', 'text-red-700', 'pi-times-circle'],
+  ] as const)('shows the %s verdict with a distinct color and icon', async (verdict, percentage, label, color, icon) => {
+    const attempt = versionedAttempt(1, {
+      auditResult: { ...storedAudit, percentage, verdict },
+    })
+    const list = vi.fn<VersionedInspectionHistoryClient['list']>()
+      .mockResolvedValue({ ok: true, data: [attempt] })
+    renderPanel({ list })
+
+    const result = articleValue(await screen.findByRole('article'), 'Resultado')!
+    expect(result).toHaveTextContent(label)
+    expect(result).toHaveClass(color)
+    expect(result.querySelector(`.pi.${icon}`)).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('renders mixed chronological records with canonical links and stored audit only', async () => {
     const legacy = legacyAttempt(1)
     const versioned = versionedAttempt(2)
@@ -271,7 +288,10 @@ describe('versioned administrator inspection history', () => {
     expect(within(articles[0]).getByText('Sin puntaje · Vehículos · intento 3')).toBeInTheDocument()
     expect(articleValue(articles[0], 'Puntaje')).toHaveTextContent(/^0\s*\/\s*0$/)
     expect(articleValue(articles[0], 'Porcentaje obtenido')).toHaveTextContent(/^Sin porcentaje$/)
-    expect(articleValue(articles[0], 'Resultado')).toHaveTextContent(/^Sin veredicto$/)
+    const result = articleValue(articles[0], 'Resultado')!
+    expect(result).toHaveTextContent(/^Sin veredicto$/)
+    expect(result).toHaveClass('text-slate-950')
+    expect(result.querySelector('.pi')).not.toBeInTheDocument()
     expect(within(articles[1]).getByText('Auditoría desactivada.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
     expect(screen.queryByText('Intentos')).not.toBeInTheDocument()

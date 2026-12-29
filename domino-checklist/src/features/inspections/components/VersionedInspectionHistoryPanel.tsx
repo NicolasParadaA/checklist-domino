@@ -48,10 +48,10 @@ const percent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFracti
 const storedPercent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 2 })
 const points = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 })
 
-const VERDICT_LABELS: Record<'passed' | 'failed', string> = {
-  passed: 'Aprobado',
-  failed: 'No aprobado',
-}
+const VERDICT_PRESENTATION = {
+  passed: { label: 'Aprobado', color: 'text-green-700', icon: 'pi-check-circle' },
+  failed: { label: 'No aprobado', color: 'text-red-700', icon: 'pi-times-circle' },
+} as const
 
 function filterMessage(error: InspectionHistoryFilterError): string {
   return error.reason === 'date-bounds' ? error.message : FILTER_MESSAGES[error.reason]
@@ -373,6 +373,7 @@ function StoredAudit({ audit }: {
       </section>
     )
   }
+  const verdict = summary.verdict === null ? null : VERDICT_PRESENTATION[summary.verdict]
   return (
     <section aria-label="Auditoría"
       className="rounded-lg border border-solid border-sky-200 bg-sky-50 p-3 text-sm">
@@ -393,8 +394,9 @@ function StoredAudit({ audit }: {
         </div>
         <div className="min-w-0">
           <dt className="text-slate-600">Resultado</dt>
-          <dd className="m-0 mt-1 font-semibold tabular-nums text-slate-950 wrap-anywhere">
-            {summary.verdict === null ? 'Sin veredicto' : VERDICT_LABELS[summary.verdict]}
+          <dd className={`m-0 mt-1 flex items-center gap-1.5 font-semibold wrap-anywhere ${verdict?.color ?? 'text-slate-950'}`}>
+            {verdict && <span aria-hidden="true" className={`pi ${verdict.icon} shrink-0`} />}
+            <span>{verdict?.label ?? 'Sin veredicto'}</span>
           </dd>
         </div>
       </dl>
