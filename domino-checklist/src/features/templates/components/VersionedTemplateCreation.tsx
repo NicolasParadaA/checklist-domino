@@ -4,11 +4,18 @@ import { Link, useNavigate } from 'react-router'
 import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
 import { useVersionedTemplatesPanel } from '../hooks/useVersionedTemplatesPanel'
 import { CHECKLISTS_PATH } from '../model/templateNavigation'
+import { isDraftV2Metadata } from '../model/versionedTemplatesAdmin'
 import { VersionedTemplateEditor, type VersionedTemplateEditorRenderState } from './VersionedTemplateEditor'
-import { listErrorText, publishNoticeText } from './versionedTemplateMessages'
+import {
+  draftLookupAlertText,
+  draftOpenFailureText,
+  listErrorText,
+  publishNoticeText,
+} from './versionedTemplateMessages'
 
 export type VersionedTemplateCreationProps = {
   readonly client: VersionedTemplatesClient
+  readonly draftId?: string | null
 }
 
 function creationPublicationHint(
@@ -24,16 +31,25 @@ function creationPublicationHint(
   return `Se publicará la versión guardada v${version.version}.`
 }
 
-export function VersionedTemplateCreation({ client }: VersionedTemplateCreationProps) {
+export function VersionedTemplateCreation({
+  client,
+  draftId = null,
+}: VersionedTemplateCreationProps) {
   const panel = useVersionedTemplatesPanel(client)
   const navigate = useNavigate()
   const publicationId = useId()
   const started = useRef(false)
+  const attemptedDraft = useRef<string | null>(null)
+  const targetDraftId = draftId !== null && draftId.trim() !== '' ? draftId : null
+  const draftMode = targetDraftId !== null
   const {
+    versions,
     load,
     loadReason,
     editing,
     editorKey,
+    openingId,
+    openFailure,
     publishStatus,
     publishNotice,
     requiresRefresh,
@@ -43,30 +59,101 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
     publish,
     onVersionUpdated,
     openNew,
+    openDraft,
   } = panel
 
   useEffect(() => {
-    if (started.current || load !== 'ready' || requiresRefresh) return
+    if (draftMode || started.current || load !== 'ready' || requiresRefresh) return
     started.current = true
     openNew()
-  }, [load, requiresRefresh, openNew])
+  }, [draftMode, load, requiresRefresh, openNew])
 
+  useEffect(() => {
+    if (targetDraftId === null) return
+    if (load !== 'ready' || refreshing || requiresRefresh) return
+    if (publishStatus !== 'idle' || publishNotice !== null) return
+    if (editing !== null || openingId !== null || openFailure !== null) return
+    if (attemptedDraft.current === targetDraftId) return
+    const entry = versions.find((row) => row.id === targetDraftId)
+    if (!entry || !isDraftV2Metadata(entry)) return
+    attemptedDraft.current = targetDraftId
+    void openDraft(entry)
+  }, [
+    targetDraftId,
+    load,
+    refreshing,
+    requiresRefresh,
+    publishStatus,
+    publishNotice,
+    editing,
+    openingId,
+    openFailure,
+    versions,
+    openDraft,
+  ])
+
+  const targetEntry = targetDraftId === null
+    ? undefined
+    : versions.find((row) => row.id === targetDraftId)
+  const draftEditingVersion = targetDraftId !== null
+    && editing !== null
+    && editing.kind === 'draft'
+    && editing.version.id === targetDraftId
+    ? editing.version
+    : null
+  const showNewEditor = targetDraftId === null && editing !== null
+  const showEditor = showNewEditor || draftEditingVersion !== null
   const publishing = publishStatus !== 'idle'
   const busy = refreshing || publishing
   const editorLocked = publishing || refreshing || requiresRefresh
   const refreshDisabled = load === 'loading' || busy
   const refreshNeeded = requiresRefresh || refreshFailed
   const notice = publishNotice ? publishNoticeText(publishNotice) : null
-  const refreshButton = (
-    <Button
-      type="button"
-      outlined
-      label={refreshing ? 'Actualizando…' : 'Actualizar lista'}
-      disabled={refreshDisabled}
-      onClick={() => void refresh()}
-      className="min-h-11 w-full sm:w-auto"
-    />
-  )
+  const draftOpening = targetDraftId !== null
+    && load === 'ready'
+    && draftEditingVersion === null
+    && targetEntry !== undefined
+    && isDraftV2Metadata(targetEntry)
+    && openFailure === null
+    && publishNotice === null
+    && !requiresRefresh
+    && !refreshing
+
+  function handleRefresh() {
+    void refresh()
+  }
+
+  function handleDraftRefresh() {
+    attemptedDraft.current = null
+    void refresh()
+  }
+
+  function retryDraftOpen() {
+    if (targetDraftId === null || load !== 'ready' || requiresRefresh || refreshing
+      || publishStatus !== 'idle') {
+      return
+    }
+    const entry = versions.find((row) => row.id === targetDraftId)
+    if (!entry || !isDraftV2Metadata(entry)) return
+    attemptedDraft.current = targetDraftId
+    void openDraft(entry)
+  }
+
+  const refreshButtonProps = {
+    type: 'button' as const,
+    outlined: true,
+    label: refreshing ? 'Actualizando…' : 'Actualizar lista',
+    disabled: refreshDisabled,
+    className: 'min-h-11 w-full sm:w-auto',
+  }
+
+  const refreshFailedMessage = refreshFailed
+    ? (
+        <p className="m-0 wrap-anywhere">
+          No pudimos actualizar la lista. Reintenta antes de continuar.
+        </p>
+      )
+    : null
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -79,13 +166,15 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
 
       <header className="rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
         <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-          Nueva plantilla
+          {draftMode ? 'Editar borrador' : 'Nueva plantilla'}
         </span>
         <h1 className="m-0 mt-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-          Crear checklist
+          {draftMode ? 'Editar checklist' : 'Crear checklist'}
         </h1>
         <p className="m-0 mt-1 text-sm text-slate-600">
-          Define el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.
+          {draftMode
+            ? 'Ajusta el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'
+            : 'Define el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'}
         </p>
       </header>
 
@@ -104,20 +193,92 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
           className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"
         >
           <p className="m-0 wrap-anywhere">{listErrorText(loadReason)}</p>
-          {refreshFailed && (
-            <p className="m-0 wrap-anywhere">No pudimos actualizar la lista. Reintenta antes de continuar.</p>
-          )}
-          {refreshButton}
+          {refreshFailedMessage}
+          <Button
+            {...refreshButtonProps}
+            onClick={draftMode ? handleDraftRefresh : handleRefresh}
+          />
         </div>
       )}
 
-      {load === 'ready' && editing !== null && (
+      {load === 'ready' && draftMode && draftEditingVersion === null && publishNotice === null && (
+        targetEntry === undefined ? (
+          <div
+            role="alert"
+            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"
+          >
+            <p className="m-0 wrap-anywhere">{draftLookupAlertText('missing')}</p>
+            {refreshFailedMessage}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button {...refreshButtonProps} onClick={handleDraftRefresh} />
+            </div>
+          </div>
+        ) : !isDraftV2Metadata(targetEntry) ? (
+          <div
+            role="alert"
+            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"
+          >
+            <p className="m-0 wrap-anywhere">{draftLookupAlertText('not-draft')}</p>
+            {refreshFailedMessage}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button {...refreshButtonProps} onClick={handleDraftRefresh} />
+            </div>
+          </div>
+        ) : openFailure !== null ? (
+          <div
+            role="alert"
+            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"
+          >
+            <p className="m-0 wrap-anywhere">{draftOpenFailureText(openFailure)}</p>
+            {refreshFailedMessage}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {openFailure === 'stale' ? (
+                <Button {...refreshButtonProps} onClick={handleDraftRefresh} />
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    label="Reintentar"
+                    disabled={busy}
+                    onClick={retryDraftOpen}
+                    className="min-h-11 w-full sm:w-auto"
+                  />
+                  <Button {...refreshButtonProps} onClick={handleDraftRefresh} />
+                </>
+              )}
+            </div>
+          </div>
+        ) : requiresRefresh ? (
+          <div
+            role="alert"
+            className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"
+          >
+            <p className="m-0 wrap-anywhere">{draftOpenFailureText('stale')}</p>
+            {refreshFailedMessage}
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <Button {...refreshButtonProps} onClick={handleDraftRefresh} />
+            </div>
+          </div>
+        ) : draftOpening ? (
+          <p
+            role="status"
+            className="m-0 rounded-2xl border border-solid border-slate-200 bg-white p-4 text-sm text-slate-700 shadow-sm"
+          >
+            Abriendo borrador…
+          </p>
+        ) : null
+      )}
+
+      {load === 'ready' && showEditor && (
         <VersionedTemplateEditor
-          key={editorKey ?? 'new'}
+          key={draftEditingVersion !== null ? editorKey ?? 'draft' : editorKey ?? 'new'}
           client={client}
-          initial={{ kind: 'new' }}
+          initial={draftEditingVersion !== null
+            ? { kind: 'draft', version: draftEditingVersion }
+            : { kind: 'new' }}
           locked={editorLocked}
           variant="creation"
+          creationFormLabel={draftMode ? 'Editar checklist' : 'Crear checklist'}
           onVersionUpdated={onVersionUpdated}
           onReloadToList={() => navigate(CHECKLISTS_PATH)}
           creationAction={(state) => {
@@ -174,7 +335,7 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
                 </p>
                 {refreshNeeded && (
                   <div className="flex min-w-0 flex-col gap-2">
-                    {refreshButton}
+                    <Button {...refreshButtonProps} onClick={handleRefresh} />
                     <p className="m-0 text-xs text-slate-600">
                       Actualiza la lista autoritativa antes de reintentar.
                     </p>
@@ -197,7 +358,7 @@ export function VersionedTemplateCreation({ client }: VersionedTemplateCreationP
         </div>
       )}
 
-      {load === 'ready' && refreshFailed && (
+      {load === 'ready' && refreshFailed && (!draftMode || showEditor) && (
         <div
           role="alert"
           className="rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950"

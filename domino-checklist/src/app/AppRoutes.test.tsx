@@ -525,11 +525,15 @@ describe('AppRoutes V2 composition', () => {
     expect(worker.inspectionsSubmit).not.toHaveBeenCalled()
   })
 
-  it('wires administrator checklists exclusively to versioned publication clients', async () => {
+  it('navigates checklists Editar borrador to the dedicated edit route with versioned clients', async () => {
     const fakes = createServices()
     fakes.versionedTemplatesListLifecycle.mockResolvedValue({
       ok: true,
       data: [{ ...versionedDraftMetadata, archivedAt: null }],
+    })
+    fakes.versionedTemplatesList.mockResolvedValue({
+      ok: true,
+      data: [versionedDraftMetadata],
     })
     fakes.versionedTemplatesRead.mockResolvedValue({
       ok: true,
@@ -551,16 +555,40 @@ describe('AppRoutes V2 composition', () => {
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Editar borrador' }))
-    expect(await screen.findByRole('form', { name: 'Borrador de checklist versionada' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Editar checklist' }))
       .toBeInTheDocument()
+    const form = await screen.findByRole('form', { name: 'Editar checklist' })
+    expect(screen.queryByRole('form', { name: 'Borrador de checklist versionada' }))
+      .not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a checklists' })).toHaveAttribute('href', '/checklists')
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas configurable')
+    expect(fakes.versionedTemplatesListLifecycle).toHaveBeenCalledTimes(1)
+    expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
     expect(fakes.versionedTemplatesRead).toHaveBeenCalledExactlyOnceWith(versionedTemplateVersionId)
-    await user.click(screen.getByRole('button', { name: 'Publicar versión' }))
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+
+    await user.click(within(form).getByRole('button', { name: 'Publicar versión' }))
     expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
     expect(fakes.versionedTemplatesPublish).toHaveBeenCalledExactlyOnceWith(
       versionedTemplateId,
       versionedTemplateVersionId,
       versionedTemplateRevisionId,
     )
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+  })
+
+  it('treats an empty borrador query parameter as the normal new-template route', async () => {
+    const fakes = createServices()
+    renderRoutes(fakes.services, adminState, '/checklists/nueva?borrador=')
+
+    const form = await screen.findByRole('form', { name: 'Crear checklist' })
+    expect(form).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Crear checklist' })).toBeInTheDocument()
+    expect(screen.getByText('Nueva plantilla')).toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.versionedTemplatesListLifecycle).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
   })
 
@@ -641,6 +669,24 @@ describe('AppRoutes V2 composition', () => {
     await waitFor(() => expect(fakes.versionedWorkerListPending).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('heading', { name: 'Crear checklist' })).not.toBeInTheDocument()
     expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+  })
+
+  it('redirects workers away from the draft edit creation route without admin calls', async () => {
+    const fakes = createServices()
+    renderRoutes(
+      fakes.services,
+      workerState,
+      `/checklists/nueva?borrador=${versionedTemplateVersionId}`,
+    )
+
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    await waitFor(() => expect(fakes.versionedWorkerListPending).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('heading', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesListLifecycle).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()

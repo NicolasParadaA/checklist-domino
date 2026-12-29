@@ -42,6 +42,7 @@ type VersionedTemplateEditorCreationVariantProps = VersionedTemplateEditorBasePr
   readonly variant: 'creation'
   readonly creationAction: (state: VersionedTemplateEditorRenderState) => ReactNode
   readonly creationSidebar: (state: VersionedTemplateEditorRenderState) => ReactNode
+  readonly creationFormLabel?: string
   readonly publishControl?: never
 }
 
@@ -118,6 +119,9 @@ export function VersionedTemplateEditor(props: VersionedTemplateEditorProps) {
   const publishControl = props.variant === 'creation' ? null : props.publishControl
   const creationAction = props.variant === 'creation' ? props.creationAction : null
   const creationSidebar = props.variant === 'creation' ? props.creationSidebar : null
+  const creationFormLabel = props.variant === 'creation'
+    ? props.creationFormLabel ?? 'Crear checklist'
+    : 'Crear checklist'
 
   if (form === null) {
     return (
@@ -397,7 +401,7 @@ export function VersionedTemplateEditor(props: VersionedTemplateEditorProps) {
     return (
       <form
         className="flex min-w-0 flex-col gap-4"
-        aria-label="Crear checklist"
+        aria-label={creationFormLabel}
         onSubmit={submit}
         noValidate
       >

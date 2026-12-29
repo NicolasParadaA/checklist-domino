@@ -106,10 +106,17 @@ La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
 
 - **Checklists** abre la biblioteca. La búsqueda por título y el filtro de publicación
   funcionan sobre las versiones cargadas, sin una consulta por cada cambio de filtro.
-- **Nueva plantilla** abre el editor de título, área e ítems ordenados. Guardá el
-  borrador antes de publicar; editar una versión publicada crea un borrador nuevo.
-  Esa pantalla de creación conserva la lista de plantillas anterior; el panel usa la
-  lectura de metadatos de ciclo de vida sin reemplazar la ruta ni el contrato antiguos.
+- **Nueva plantilla** abre la pantalla dedicada `/checklists/nueva` en la parte
+  superior. **Editar borrador** navega a esa misma pantalla con
+  `/checklists/nueva?borrador=<id>` y carga el borrador existente para editar; el panel
+  ya no muestra un editor incrustado. Guardá el borrador antes de publicar; editar una
+  versión publicada crea un borrador nuevo. Esa pantalla de creación conserva la lista
+  de plantillas anterior; el panel usa la lectura de metadatos de ciclo de vida sin
+  reemplazar la ruta ni el contrato antiguos.
+- Si un borrador no se puede leer, la lista está desactualizada o la fila no es un
+  borrador editable, la pantalla de edición lo informa sin exponer el editor ni
+  enviar escrituras; podés reintentar la lectura o usar **Actualizar lista** de forma
+  manual.
 - Si un guardado no se pudo confirmar, usá **Actualizar lista** antes de volver a editar.
 
 ### Ciclo de vida de plantillas
@@ -126,8 +133,8 @@ La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
 - Cada acción abre una confirmación accesible que nombra la plantilla y la versión
   cuando corresponde; cancelar con **Cancelar** o Escape no envía ninguna escritura y
   el foco vuelve al control o al encabezado de la lista si la fila desaparece.
-- Las acciones se bloquean mientras el editor está abierto, hay una actualización o
-  publicación en curso o se está confirmando otra acción. Si el resultado no se puede
+- Las acciones se bloquean mientras hay una actualización o una acción de ciclo de
+  vida en curso o se está confirmando otra acción. Si el resultado no se puede
   confirmar, el panel solo relee la lista autoritativa: no supone la ausencia de la fila,
   no reintenta automáticamente y exige **Actualizar lista** y una confirmación nueva
   cuando corresponda. Si el borrador tiene referencias, se informa sin borrar ni
@@ -262,9 +269,10 @@ contratos v1 de plantillas, asignaciones o historial. Con la administración v2,
 `/checklists` descubre el esquema de cada versión y publica solo borradores v2
 con su revisión esperada. El botón **+ Nueva plantilla** abre la ruta dedicada
 `/checklists/nueva`, con una pantalla semántica de creación (datos generales,
-respuestas predeterminadas, preguntas, auditoría, resumen y publicación); los
-borradores existentes se siguen editando desde el panel y la navegación **Checklists**
-permanece activa en la subruta. `/asignaciones` ofrece únicamente versiones v2
+respuestas predeterminadas, preguntas, auditoría, resumen y publicación);
+**Editar borrador** abre esa misma pantalla en `/checklists/nueva?borrador=<id>` con
+el borrador validado cargado para editar, y la navegación **Checklists** permanece
+activa en la subruta. `/asignaciones` ofrece únicamente versiones v2
 publicadas y, por defecto, solo la última versión publicada de cada plantilla (por
 `templateId` y versión numérica máxima, no por título). La casilla **Ver versiones
 antiguas** revela explícitamente las versiones anteriores; si al ocultarlas se quita

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useParams } from 'react-router'
+import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router'
 import {
   VersionedAssignmentInbox,
   VersionedAssignmentsPanel,
@@ -11,6 +11,7 @@ import {
 } from '../features/inspections'
 import {
   CHECKLIST_CREATION_PATH,
+  CHECKLIST_DRAFT_QUERY_PARAM,
   VersionedTemplateCreation,
   VersionedTemplatesPanel,
 } from '../features/templates'
@@ -27,6 +28,22 @@ function VersionedInspectionHistoryDetailRoute({ client }: {
     <section aria-label="Detalle de inspección">
       <VersionedInspectionHistoryDetail key={attemptId} client={client} attemptId={attemptId} />
     </section>
+  )
+}
+
+function VersionedTemplateCreationRoute({ client, userId }: {
+  client: AppServices['versionedAdministration']['templates']
+  userId: string
+}) {
+  const [searchParams] = useSearchParams()
+  const rawDraftId = searchParams.get(CHECKLIST_DRAFT_QUERY_PARAM)
+  const draftId = rawDraftId !== null && rawDraftId.trim() !== '' ? rawDraftId : null
+  return (
+    <VersionedTemplateCreation
+      key={`versioned-template-creation:${userId}:${draftId ?? 'nueva'}`}
+      client={client}
+      draftId={draftId}
+    />
   )
 }
 
@@ -56,8 +73,9 @@ export function AppRoutes({ state, services }: {
           } />
           <Route path={CHECKLIST_CREATION_PATH} element={
             <section aria-label="Creación de checklist">
-              <VersionedTemplateCreation
-                key={`versioned-template-creation:${state.userId}`}
+              <VersionedTemplateCreationRoute
+                key={`versioned-template-creation-route:${state.userId}`}
+                userId={state.userId}
                 client={versionedAdministration.templates}
               />
             </section>

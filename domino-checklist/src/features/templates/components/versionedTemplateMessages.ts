@@ -1,6 +1,7 @@
 import type { VersionedTemplatesFailureReason } from '../api/versionedTemplatesClient'
 import type {
   VersionedTemplatesPanelLifecycleNotice,
+  VersionedTemplatesPanelOpenFailure,
   VersionedTemplatesPublishNotice,
 } from '../hooks/useVersionedTemplatesPanel'
 
@@ -10,6 +11,24 @@ export function listErrorText(reason: VersionedTemplatesFailureReason | null): s
     return 'La administración de plantillas versionadas no está disponible en este proyecto.'
   }
   return 'No pudimos cargar las versiones de checklist. Actualiza la lista para reintentar.'
+}
+
+export function draftOpenFailureText(failure: VersionedTemplatesPanelOpenFailure): string {
+  if (failure === 'unauthorized') return 'No tienes permiso para administrar plantillas versionadas.'
+  if (failure === 'unsupported') {
+    return 'La administración de plantillas versionadas no está disponible en este proyecto.'
+  }
+  if (failure === 'stale') {
+    return 'La lista estaba desactualizada. Actualiza la lista y abre el borrador actualizado.'
+  }
+  return 'No pudimos leer el borrador seleccionado. Actualiza la lista antes de intentarlo de nuevo.'
+}
+
+export function draftLookupAlertText(kind: 'missing' | 'not-draft'): string {
+  if (kind === 'missing') {
+    return 'No encontramos el borrador solicitado en la lista de versiones. Actualiza la lista para reintentar.'
+  }
+  return 'La versión seleccionada no es un borrador editable. Vuelve a checklists y elige otro borrador.'
 }
 
 export function publishNoticeText(notice: VersionedTemplatesPublishNotice): string {

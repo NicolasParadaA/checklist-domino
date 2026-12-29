@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -76,6 +76,19 @@ function metadataFromVersion(version: VersionedTemplateVersion): VersionedTempla
   }
 }
 
+function v1Metadata(): VersionedTemplateMetadata {
+  return {
+    id: ID.version,
+    templateId: ID.template,
+    version: 1,
+    title: 'Checklist legado',
+    area: 'vehicles',
+    publishedAt: null,
+    answerSchema: 1,
+    draftRevision: null,
+  }
+}
+
 function savedFrom(
   input: SaveVersionedTemplateDraftInput,
   overrides: Partial<VersionedTemplateVersion> = {},
@@ -114,11 +127,17 @@ function setupUser() {
   return userEvent.setup({ delay: null })
 }
 
-function renderCreation(client: VersionedTemplatesClient) {
+function renderCreation(client: VersionedTemplatesClient, draftId: string | null = null) {
+  const path = draftId === null
+    ? '/checklists/nueva'
+    : `/checklists/nueva?borrador=${encodeURIComponent(draftId)}`
   return render(
-    <MemoryRouter initialEntries={['/checklists/nueva']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/checklists/nueva" element={<VersionedTemplateCreation client={client} />} />
+        <Route
+          path="/checklists/nueva"
+          element={<VersionedTemplateCreation client={client} draftId={draftId} />}
+        />
         <Route path="/checklists" element={<p>Biblioteca de checklists</p>} />
       </Routes>
     </MemoryRouter>,
@@ -127,6 +146,10 @@ function renderCreation(client: VersionedTemplatesClient) {
 
 async function findCreationForm() {
   return screen.findByRole('form', { name: 'Crear checklist' })
+}
+
+async function findDraftCreationForm() {
+  return screen.findByRole('form', { name: 'Editar checklist' })
 }
 
 describe('VersionedTemplateCreation', () => {
@@ -467,5 +490,477 @@ describe('VersionedTemplateCreation', () => {
     expect(list).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('form', { name: 'Crear checklist' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /publicar/i })).not.toBeInTheDocument()
+  })
+
+  it('treats an empty draftId as the normal new-template flow', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
+    const listLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>()
+    const read = vi.fn<VersionedTemplatesClient['read']>()
+    renderCreation(fakeClient({ list, listLifecycle, read }), '')
+
+    const form = await findCreationForm()
+    expect(form).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Crear checklist' })).toBeInTheDocument()
+    expect(screen.getByText('Nueva plantilla')).toBeInTheDocument()
+    expect(list).toHaveBeenCalledExactlyOnceWith()
+    expect(listLifecycle).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
+  })
+})
+
+describe('VersionedTemplateCreation draft editing', () => {
+  it('opens a draft once with a truthful opening status, editing heading and form label', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const listLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>()
+    let finishRead: (result: Awaited<ReturnType<VersionedTemplatesClient['read']>>) => void = () => {}
+    const read = vi.fn<VersionedTemplatesClient['read']>(
+      () => new Promise((resolve) => { finishRead = resolve }),
+    )
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    renderCreation(fakeClient({ list, listLifecycle, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByText('Abriendo borrador…')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Abriendo borrador…')
+    await waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith(ID.version))
+    expect(list).toHaveBeenCalledExactlyOnceWith()
+    expect(listLifecycle).not.toHaveBeenCalled()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+
+    await act(async () => {
+      finishRead({ ok: true, data: draftVersion() })
+    })
+
+    const form = await findDraftCreationForm()
+    expect(screen.getByRole('heading', { level: 1, name: 'Editar checklist' })).toBeInTheDocument()
+    expect(screen.getByText('Editar borrador')).toBeInTheDocument()
+    expect(screen.queryByText('Nueva plantilla')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Volver a checklists' })).toHaveAttribute('href', '/checklists')
+    expect(within(form).getByRole('region', { name: 'Datos generales' })).toBeInTheDocument()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    expect(within(form).getByLabelText('Área')).toHaveValue('vehicles')
+    expect(within(form).getByText('Borrador v2')).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('saves a draft edit with its exact version and revision and publishes the updated revision', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const,
+      data: savedFrom(input),
+    }))
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: true,
+      data: publishedVersion({ title: 'Montacargas corregido' }),
+    })
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    fireEvent.change(within(form).getByLabelText('Título'), {
+      target: { value: 'Montacargas corregido' },
+    })
+    await user.click(within(form).getByRole('button', { name: 'Guardar borrador' }))
+
+    expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft.mock.calls[0][0]).toMatchObject({
+      templateId: ID.template,
+      expectedVersionId: ID.version,
+      expectedDraftRevision: ID.revision,
+      title: 'Montacargas corregido',
+      area: 'vehicles',
+    })
+    expect(publish).not.toHaveBeenCalled()
+    expect(within(form).getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
+
+    await user.click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.nextRevision)
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+  })
+
+  it('shows a clear missing-draft alert without reading or writing, then opens after a manual refresh', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [] })
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+    const listLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>()
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreation(fakeClient({ list, listLifecycle, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No encontramos el borrador solicitado en la lista de versiones. Actualiza la lista para reintentar.',
+    )
+    expect(read).not.toHaveBeenCalled()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    expect(listLifecycle).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Actualizar lista' }))
+    const form = await findDraftCreationForm()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(listLifecycle).not.toHaveBeenCalled()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['published', metadataFromVersion(publishedVersion())],
+    ['v1', v1Metadata()],
+  ] as const)('shows a clear non-draft alert for a %s row without reading or writing', async (_kind, row) => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [row],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>()
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La versión seleccionada no es un borrador editable. Vuelve a checklists y elige otro borrador.',
+    )
+    expect(read).not.toHaveBeenCalled()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('maps draft read failures without editor or writes and re-reads only on manual retry', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockResolvedValueOnce({ ok: true, data: draftVersion() })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No pudimos leer el borrador seleccionado. Actualiza la lista antes de intentarlo de nuevo.',
+    )
+    expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+    const form = await findDraftCreationForm()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['unauthorized', 'No tienes permiso para administrar plantillas versionadas.'],
+    ['unsupported', 'La administración de plantillas versionadas no está disponible en este proyecto.'],
+  ] as const)('maps draft read %s failures without editor, writes, or automatic retries', async (reason, copy) => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: false, reason,
+    })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('detects a stale draft, requires a manual refresh, and reopens the updated draft once', async () => {
+    const refreshed = draftVersion({ draftRevision: ID.latestRevision })
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(refreshed)] })
+    const read = vi.fn<VersionedTemplatesClient['read']>()
+      .mockResolvedValueOnce({ ok: true, data: refreshed })
+      .mockResolvedValue({ ok: true, data: refreshed })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'La lista estaba desactualizada. Actualiza la lista y abre el borrador actualizado.',
+    )
+    expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+
+    const refresh = screen.getByRole('button', { name: 'Actualizar lista' })
+    expect(refresh).toBeEnabled()
+    await user.click(refresh)
+
+    const form = await findDraftCreationForm()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('keeps the synchronous single-flight lock during a pending draft publish', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    let finish: (result: { ok: true; data: VersionedTemplateVersion }) => void = () => {}
+    const publish = vi.fn<VersionedTemplatesClient['publish']>(
+      () => new Promise((resolve) => { finish = resolve }),
+    )
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    const control = within(form).getByRole('button', { name: 'Publicar versión' })
+    await waitFor(() => expect(control).toBeEnabled())
+    act(() => {
+      control.click()
+      control.click()
+    })
+    expect(publish).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(within(form).getByRole('button', { name: 'Publicando…' })).toBeDisabled()
+    expect(within(form).getByRole('status')).toHaveTextContent('Publicando versión…')
+    expect(within(form).getByLabelText('Título')).toBeDisabled()
+
+    await act(async () => {
+      finish({ ok: true, data: publishedVersion() })
+    })
+    expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+  })
+
+  it('requires an authoritative list refresh after a stale draft publish without mutating or auto-retrying', async () => {
+    const refreshed = draftVersion({
+      title: 'Montacargas actualizado',
+      draftRevision: ID.latestRevision,
+    })
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(refreshed)] })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: false, reason: 'stale',
+    })
+    renderCreation(fakeClient({ list, read, saveDraft, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await setupUser().click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se publicó la versión y el borrador cambió. Actualizamos la lista; abre el borrador actualizado antes de reintentar.',
+    )
+    expect(publish).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Versión v2 publicada/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Abriendo borrador…')).not.toBeInTheDocument()
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not allow a stale draft publish retry until a failed refresh succeeds manually', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: false, reason: 'stale',
+    })
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await user.click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No pudimos confirmar el estado actualizado. Actualiza la lista antes de reintentar.',
+    )
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(within(form).getByRole('button', { name: 'Publicar versión' })).toBeDisabled()
+    expect(within(form).getByLabelText('Título')).toBeDisabled()
+    fireEvent.click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    await user.click(within(form).getByRole('button', { name: 'Actualizar lista' }))
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
+    expect(await screen.findByText(
+      'No se publicó la versión: cambió el borrador o ya no estaba vigente. La lista ya está actualizada; puedes reintentar manualmente.',
+    )).toBeInTheDocument()
+    await waitFor(() => expect(within(form).getByRole('button', { name: 'Publicar versión' })).toBeEnabled())
+    expect(within(form).getByLabelText('Título')).toBeEnabled()
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('confirms an ambiguous draft publish only through the authoritative published list row without a second POST', async () => {
+    const published = publishedVersion()
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(published)] })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: false, reason: 'unconfirmed',
+    })
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await user.click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /publicar/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(
+      'La versión seleccionada no es un borrador editable. Vuelve a checklists y elige otro borrador.',
+    )).not.toBeInTheDocument()
+  })
+
+  it('reports a draft conflict after ambiguous refresh while keeping the editor, then allows only a manual retry', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+      .mockResolvedValueOnce({ ok: true, data: publishedVersion() })
+    const user = setupUser()
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await user.click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText(
+      'No pudimos confirmar la publicación; la versión sigue como borrador. Actualizamos la lista; puedes reintentar manualmente.',
+    )).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText(/Versión v2 publicada/)).not.toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
+    await Promise.resolve()
+    expect(publish).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByText('Versión v2 publicada.')).toBeInTheDocument()
+    expect(publish).toHaveBeenCalledTimes(2)
+    expect(publish).toHaveBeenNthCalledWith(2, ID.template, ID.version, ID.revision)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('never claims success when an ambiguous draft publish cannot refresh the list', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: false, reason: 'unconfirmed' })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: false, reason: 'unconfirmed',
+    })
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await setupUser().click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No pudimos confirmar la publicación ni actualizar la lista. Actualiza la lista antes de reintentar.',
+    )
+    expect(screen.queryByText(/Versión v2 publicada/)).not.toBeInTheDocument()
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeDisabled()
+  })
+
+  it.each([
+    ['unauthorized', 'No tienes permiso para publicar plantillas versionadas.'],
+    ['invalid', 'El servidor rechazó los datos de la versión. Revisa la configuración antes de intentar publicar.'],
+    ['unsupported', 'La publicación versionada no está disponible para esta versión.'],
+  ] as const)('maps draft publish %s failures truthfully without refresh or retry', async (reason, copy) => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({
+      ok: false, reason,
+    })
+    renderCreation(fakeClient({ list, read, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await setupUser().click(within(form).getByRole('button', { name: 'Publicar versión' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy)
+    expect(publish).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText(/Versión v2 publicada/)).not.toBeInTheDocument()
+    expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
   })
 })

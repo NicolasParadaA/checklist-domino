@@ -25,5 +25,10 @@ export { VersionedTemplateCreation } from './components/VersionedTemplateCreatio
 export type { VersionedTemplateCreationProps } from './components/VersionedTemplateCreation'
 export { VersionedTemplatesPanel } from './components/VersionedTemplatesPanel'
 export type { VersionedTemplatesPanelProps } from './components/VersionedTemplatesPanel'
-export { CHECKLIST_CREATION_PATH, CHECKLISTS_PATH } from './model/templateNavigation'
+export {
+  CHECKLIST_CREATION_PATH,
+  CHECKLIST_DRAFT_QUERY_PARAM,
+  CHECKLISTS_PATH,
+  checklistDraftEditPath,
+} from './model/templateNavigation'
 export type { VersionedTemplateEditorInitial } from './model/versionedTemplateEditor'
