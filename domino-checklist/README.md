@@ -117,6 +117,11 @@ La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
   borrador editable, la pantalla de edición lo informa sin exponer el editor ni
   enviar escrituras; podés reintentar la lectura o usar **Actualizar lista** de forma
   manual.
+- En la pantalla de edición, **Eliminar borrador** aparece en el encabezado solo cuando
+  hay un borrador editable cargado. Usa la misma confirmación accesible y la revisión
+  vigente del borrador; al confirmar la eliminación vuelve a `/checklists` reemplazando
+  la entrada para recargar la lista. Cancelar, Escape o un rechazo conservan el editor y
+  muestran el aviso correspondiente sin reintentar automáticamente.
 - Si un guardado no se pudo confirmar, usá **Actualizar lista** antes de volver a editar.
 
 ### Ciclo de vida de plantillas
@@ -126,10 +131,11 @@ La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
   sus versiones de las nuevas asignaciones y deja de mostrarla entre las activas, pero
   **no** elimina asignaciones ni historial existentes. La casilla **Ver archivadas**
   muestra las plantillas archivadas y su estado **Archivada**.
-- **Eliminar borrador** aparece solo en filas v2 sin publicar. Es una eliminación
-  definitiva que afecta únicamente a ese borrador; si otras versiones o el resto de la
-  plantilla siguen existiendo, permanecen. Los borradores de plantillas archivadas se
-  pueden seguir editando, publicando o eliminando desde **Ver archivadas**.
+- **Eliminar borrador** aparece solo en filas v2 sin publicar y en el encabezado de la
+  pantalla de edición de ese borrador. Es una eliminación definitiva que afecta
+  únicamente a ese borrador; si otras versiones o el resto de la plantilla siguen
+  existiendo, permanecen. Los borradores de plantillas archivadas se pueden seguir
+  editando, publicando o eliminando desde **Ver archivadas**.
 - Cada acción abre una confirmación accesible que nombra la plantilla y la versión
   cuando corresponde; cancelar con **Cancelar** o Escape no envía ninguna escritura y
   el foco vuelve al control o al encabezado de la lista si la fila desaparece.

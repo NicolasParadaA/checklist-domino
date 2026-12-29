@@ -78,6 +78,7 @@ export type VersionedTemplatesPanelEditing =
 
 export type UseVersionedTemplatesPanelOptions = {
   readonly listMode?: VersionedTemplatesPanelListMode
+  readonly allowDraftDeleteWhileEditing?: boolean
 }
 
 type ReconcileAttempt = {
@@ -190,6 +191,7 @@ export function useVersionedTemplatesPanel(
   options: UseVersionedTemplatesPanelOptions = {},
 ) {
   const listMode = options.listMode ?? 'legacy-list'
+  const allowDraftDeleteWhileEditing = options.allowDraftDeleteWhileEditing ?? false
   const [versions, setVersions] = useState<readonly VersionedTemplateLifecycleMetadata[]>([])
   const [load, setLoad] = useState<VersionedTemplatesPanelLoad>('loading')
   const [loadReason, setLoadReason] = useState<VersionedTemplatesFailureReason | null>(null)
@@ -530,13 +532,19 @@ export function useVersionedTemplatesPanel(
 
   function requestDelete(versionId: string) {
     if (openLock.current || publishLock.current || refreshLock.current || lifecycleLock.current) return
+    const editingBlocks = editing !== null && !(
+      allowDraftDeleteWhileEditing
+      && editing.kind === 'draft'
+      && editing.version.id === versionId
+    )
     if (confirmation !== null || load !== 'ready' || requiresRefresh || refreshing
-      || publishStatus !== 'idle' || editing !== null) return
+      || publishStatus !== 'idle' || editingBlocks) return
     const entry = versions.find((row) => row.id === versionId)
     if (!entry) return
     const target = deleteTargetForMetadata(entry)
     if (!target) return
     setLifecycleNotice(null)
+    setPublishNotice(null)
     setRefreshFailed(false)
     setConfirmation(target)
   }
@@ -550,8 +558,14 @@ export function useVersionedTemplatesPanel(
     const target = confirmation
     if (target === null || lifecycleLock.current || openLock.current || publishLock.current
       || refreshLock.current) return
+    const editingBlocks = editing !== null && !(
+      target.kind === 'delete'
+      && allowDraftDeleteWhileEditing
+      && editing.kind === 'draft'
+      && editing.version.id === target.versionId
+    )
     if (requiresRefresh || refreshing || publishStatus !== 'idle' || load !== 'ready'
-      || editing !== null) return
+      || editingBlocks) return
     lifecycleLock.current = true
     const token = session.current
     setLifecycleStatus(target.kind === 'archive' ? 'archiving' : 'deleting')

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   SaveVersionedTemplateDraftInput,
@@ -150,6 +150,27 @@ async function findCreationForm() {
 
 async function findDraftCreationForm() {
   return screen.findByRole('form', { name: 'Editar checklist' })
+}
+
+function ChecklistsDestinationProbe() {
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  return <p>{`${location.pathname}${location.search} ${navigationType}`}</p>
+}
+
+function renderCreationWithHistory(client: VersionedTemplatesClient, draftId: string) {
+  const path = `/checklists/nueva?borrador=${encodeURIComponent(draftId)}`
+  return render(
+    <MemoryRouter initialEntries={['/checklists?origen=1', path]} initialIndex={1}>
+      <Routes>
+        <Route
+          path="/checklists/nueva"
+          element={<VersionedTemplateCreation client={client} draftId={draftId} />}
+        />
+        <Route path="/checklists" element={<ChecklistsDestinationProbe />} />
+      </Routes>
+    </MemoryRouter>,
+  )
 }
 
 describe('VersionedTemplateCreation', () => {
@@ -962,5 +983,269 @@ describe('VersionedTemplateCreation draft editing', () => {
     expect(screen.queryByText(/Versión v2 publicada/)).not.toBeInTheDocument()
     expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Publicar versión' })).toBeEnabled()
+  })
+})
+
+describe('VersionedTemplateCreation draft deletion', () => {
+  it('shows Eliminar borrador in the draft header only while an editable draft is loaded', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const view = renderCreation(fakeClient({ list, read }), ID.version)
+
+    await findDraftCreationForm()
+    const heading = screen.getByRole('heading', { level: 1, name: 'Editar checklist' })
+    const header = heading.closest('header')
+    if (!header) throw new Error('Expected the draft edit header.')
+    expect(header).toHaveClass('flex', 'flex-col', 'sm:flex-row', 'sm:items-start', 'sm:justify-between')
+    const trigger = within(header).getByRole('button', { name: 'Eliminar borrador' })
+    expect(trigger).toBeEnabled()
+    expect(trigger).toHaveClass('p-button-outlined', 'p-button-danger', 'min-h-11', 'w-full', 'sm:w-auto')
+    expect(read).toHaveBeenCalledExactlyOnceWith(ID.version)
+    view.unmount()
+
+    const newList = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
+    const newView = renderCreation(fakeClient({ list: newList }))
+    await findCreationForm()
+    expect(screen.queryByRole('button', { name: 'Eliminar borrador' })).not.toBeInTheDocument()
+    newView.unmount()
+
+    const missingList = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
+    const missingRead = vi.fn<VersionedTemplatesClient['read']>()
+    const missingView = renderCreation(fakeClient({ list: missingList, read: missingRead }), ID.version)
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No encontramos el borrador solicitado en la lista de versiones. Actualiza la lista para reintentar.',
+    )
+    expect(missingRead).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Eliminar borrador' })).not.toBeInTheDocument()
+    missingView.unmount()
+  })
+
+  it('confirms deletion through an accessible alertdialog, cancels with Cancel and Escape without writes, then deletes once and replaces to /checklists', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    let finishDelete: (result: {
+      ok: true; data: { templateId: string; versionId: string; templateRemoved: boolean }
+    }) => void = () => {}
+    const deleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>(
+      () => new Promise((resolve) => { finishDelete = resolve }),
+    )
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreationWithHistory(fakeClient({ list, read, deleteDraft, saveDraft, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    const trigger = screen.getByRole('button', { name: 'Eliminar borrador' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas diario» · v2',
+    })
+    expect(within(dialog).getByText(
+      'Se eliminará definitivamente el borrador v2 de «Montacargas diario». Esta acción no se puede deshacer y solo afecta a este borrador: las demás versiones, las asignaciones y el historial se conservan. Si no quedan otras versiones, también se retira la plantilla vacía.',
+    )).toBeInTheDocument()
+    expect(deleteDraft).not.toHaveBeenCalled()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toBeDisabled()
+    expect(within(form).getByLabelText('Título')).toBeDisabled()
+
+    const cancel = within(dialog).getByRole('button', { name: 'Cancelar' })
+    await waitFor(() => expect(cancel).toHaveFocus())
+    await user.click(cancel)
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(deleteDraft).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toHaveFocus())
+    expect(within(form).getByLabelText('Título')).toBeEnabled()
+
+    const retryTrigger = screen.getByRole('button', { name: 'Eliminar borrador' })
+    await user.click(retryTrigger)
+    const second = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas diario» · v2',
+    })
+    await waitFor(() => expect(within(second).getByRole('button', { name: 'Cancelar' })).toHaveFocus())
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(deleteDraft).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toHaveFocus())
+
+    await user.click(screen.getByRole('button', { name: 'Eliminar borrador' }))
+    const third = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas diario» · v2',
+    })
+    const confirm = within(third).getByRole('button', { name: 'Confirmar eliminación' })
+    act(() => {
+      confirm.click()
+      confirm.click()
+    })
+    expect(deleteDraft).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(within(third).getByRole('status')).toHaveTextContent('Eliminando borrador…')
+    expect(within(third).getByRole('button', { name: 'Confirmar eliminación' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toBeDisabled()
+    expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
+    expect(screen.queryByText('/checklists REPLACE')).not.toBeInTheDocument()
+
+    await act(async () => {
+      finishDelete({
+        ok: true,
+        data: { templateId: ID.template, versionId: ID.version, templateRemoved: false },
+      })
+    })
+    expect(await screen.findByText('/checklists REPLACE')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Editar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Eliminar borrador' })).not.toBeInTheDocument()
+    expect(deleteDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(deleteDraft).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['referenced', 'No se eliminó el borrador v2 de «Montacargas diario»: tiene asignaciones o inspecciones asociadas y no se puede borrar.'],
+    ['unauthorized', 'No tienes permiso para administrar plantillas versionadas.'],
+  ] as const)('keeps the draft editor on %s deletion failure without navigation or retry', async (reason, copy) => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const deleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>()
+      .mockResolvedValue({ ok: false, reason })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreationWithHistory(fakeClient({ list, read, deleteDraft, saveDraft, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    const trigger = screen.getByRole('button', { name: 'Eliminar borrador' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas diario» · v2',
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar eliminación' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(copy)
+    expect(deleteDraft).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    expect(within(form).getByLabelText('Título')).toBeEnabled()
+    expect(screen.queryByText('/checklists REPLACE')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toBeEnabled()
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(publish).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(deleteDraft).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciles a stale delete while keeping the editor, then deletes only after a fresh confirmation with the updated revision', async () => {
+    const updated = metadataFromVersion(draftVersion({ draftRevision: ID.latestRevision }))
+    const list = vi.fn<VersionedTemplatesClient['list']>()
+      .mockResolvedValueOnce({ ok: true, data: [metadataFromVersion(draftVersion())] })
+      .mockResolvedValueOnce({ ok: true, data: [updated] })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const deleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>()
+      .mockResolvedValueOnce({ ok: false, reason: 'stale' })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { templateId: ID.template, versionId: ID.version, templateRemoved: false },
+      })
+    const user = setupUser()
+    renderCreationWithHistory(fakeClient({ list, read, deleteDraft }), ID.version)
+
+    const form = await findDraftCreationForm()
+    await user.click(screen.getByRole('button', { name: 'Eliminar borrador' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Confirmar eliminación',
+    }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No se eliminó el borrador porque cambió o la lista estaba desactualizada. Actualizamos la lista; revisa el estado actual antes de volver a intentar.',
+    )
+    expect(deleteDraft).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.revision)
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('form', { name: 'Editar checklist' })).toBeInTheDocument()
+    expect(within(form).getByLabelText('Título')).toHaveValue('Montacargas diario')
+    expect(screen.queryByText('/checklists REPLACE')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Eliminar borrador' })).toBeEnabled())
+    await Promise.resolve()
+    expect(deleteDraft).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Eliminar borrador' }))
+    const fresh = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas diario» · v2',
+    })
+    await user.click(within(fresh).getByRole('button', { name: 'Confirmar eliminación' }))
+    expect(await screen.findByText('/checklists REPLACE')).toBeInTheDocument()
+    expect(deleteDraft).toHaveBeenCalledTimes(2)
+    expect(deleteDraft).toHaveBeenNthCalledWith(2, ID.template, ID.version, ID.latestRevision)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('deletes with the revision saved from the editor instead of the stale loaded revision', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({
+      ok: true,
+      data: [metadataFromVersion(draftVersion())],
+    })
+    const read = vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({
+      ok: true,
+      data: draftVersion(),
+    })
+    const saveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
+      ok: true as const,
+      data: savedFrom(input),
+    }))
+    const deleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>().mockResolvedValue({
+      ok: true,
+      data: { templateId: ID.template, versionId: ID.version, templateRemoved: false },
+    })
+    const publish = vi.fn<VersionedTemplatesClient['publish']>()
+    const user = setupUser()
+    renderCreationWithHistory(fakeClient({ list, read, saveDraft, deleteDraft, publish }), ID.version)
+
+    const form = await findDraftCreationForm()
+    fireEvent.change(within(form).getByLabelText('Título'), {
+      target: { value: 'Montacargas corregido' },
+    })
+    await user.click(within(form).getByRole('button', { name: 'Guardar borrador' }))
+    expect(await screen.findByText('Borrador guardado: v2.')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft.mock.calls[0][0]).toMatchObject({
+      templateId: ID.template,
+      expectedVersionId: ID.version,
+      expectedDraftRevision: ID.revision,
+      title: 'Montacargas corregido',
+    })
+    expect(list).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Eliminar borrador' }))
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Eliminar borrador «Montacargas corregido» · v2',
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar eliminación' }))
+    expect(deleteDraft).toHaveBeenCalledExactlyOnceWith(ID.template, ID.version, ID.nextRevision)
+    expect(await screen.findByText('/checklists REPLACE')).toBeInTheDocument()
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(publish).not.toHaveBeenCalled()
   })
 })

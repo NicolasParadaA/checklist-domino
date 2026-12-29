@@ -5,10 +5,12 @@ import type { VersionedTemplatesClient } from '../api/versionedTemplatesClient'
 import { useVersionedTemplatesPanel } from '../hooks/useVersionedTemplatesPanel'
 import { CHECKLISTS_PATH } from '../model/templateNavigation'
 import { isDraftV2Metadata } from '../model/versionedTemplatesAdmin'
+import { TemplateLifecycleConfirmation } from './TemplateLifecycleConfirmation'
 import { VersionedTemplateEditor, type VersionedTemplateEditorRenderState } from './VersionedTemplateEditor'
 import {
   draftLookupAlertText,
   draftOpenFailureText,
+  lifecycleNoticeText,
   listErrorText,
   publishNoticeText,
 } from './versionedTemplateMessages'
@@ -35,7 +37,7 @@ export function VersionedTemplateCreation({
   client,
   draftId = null,
 }: VersionedTemplateCreationProps) {
-  const panel = useVersionedTemplatesPanel(client)
+  const panel = useVersionedTemplatesPanel(client, { allowDraftDeleteWhileEditing: true })
   const navigate = useNavigate()
   const publicationId = useId()
   const started = useRef(false)
@@ -52,11 +54,17 @@ export function VersionedTemplateCreation({
     openFailure,
     publishStatus,
     publishNotice,
+    lifecycleStatus,
+    lifecycleNotice,
+    confirmation,
     requiresRefresh,
     refreshing,
     refreshFailed,
     refresh,
     publish,
+    requestDelete,
+    cancelConfirmation,
+    confirmLifecycle,
     onVersionUpdated,
     openNew,
     openDraft,
@@ -92,6 +100,11 @@ export function VersionedTemplateCreation({
     openDraft,
   ])
 
+  useEffect(() => {
+    if (lifecycleNotice?.kind !== 'deleted') return
+    navigate(CHECKLISTS_PATH, { replace: true })
+  }, [lifecycleNotice, navigate])
+
   const targetEntry = targetDraftId === null
     ? undefined
     : versions.find((row) => row.id === targetDraftId)
@@ -101,14 +114,22 @@ export function VersionedTemplateCreation({
     && editing.version.id === targetDraftId
     ? editing.version
     : null
+  const draftDeleteAvailable = draftEditingVersion !== null
+    && targetEntry !== undefined
+    && isDraftV2Metadata(targetEntry)
   const showNewEditor = targetDraftId === null && editing !== null
   const showEditor = showNewEditor || draftEditingVersion !== null
   const publishing = publishStatus !== 'idle'
-  const busy = refreshing || publishing
-  const editorLocked = publishing || refreshing || requiresRefresh
+  const lifecycleBusy = lifecycleStatus !== 'idle'
+  const confirming = confirmation !== null
+  const busy = refreshing || publishing || lifecycleBusy || confirming
+  const editorLocked = publishing || refreshing || requiresRefresh || lifecycleBusy || confirming
+  const deleteDisabled = load !== 'ready' || busy || requiresRefresh
   const refreshDisabled = load === 'loading' || busy
   const refreshNeeded = requiresRefresh || refreshFailed
   const notice = publishNotice ? publishNoticeText(publishNotice) : null
+  const lifecycleSuccess = lifecycleNotice?.kind === 'deleted'
+  const lifecycleText = lifecycleNotice ? lifecycleNoticeText(lifecycleNotice) : null
   const draftOpening = targetDraftId !== null
     && load === 'ready'
     && draftEditingVersion === null
@@ -164,18 +185,36 @@ export function VersionedTemplateCreation({
         <span aria-hidden="true" className="pi pi-arrow-left" /> Volver a checklists
       </Link>
 
-      <header className="rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-        <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-          {draftMode ? 'Editar borrador' : 'Nueva plantilla'}
-        </span>
-        <h1 className="m-0 mt-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
-          {draftMode ? 'Editar checklist' : 'Crear checklist'}
-        </h1>
-        <p className="m-0 mt-1 text-sm text-slate-600">
-          {draftMode
-            ? 'Ajusta el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'
-            : 'Define el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'}
-        </p>
+      <header className="flex min-w-0 flex-col gap-3 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-start sm:justify-between sm:p-6">
+        <div className="min-w-0">
+          <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
+            {draftMode ? 'Editar borrador' : 'Nueva plantilla'}
+          </span>
+          <h1 className="m-0 mt-3 text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
+            {draftMode ? 'Editar checklist' : 'Crear checklist'}
+          </h1>
+          <p className="m-0 mt-1 text-sm text-slate-600">
+            {draftMode
+              ? 'Ajusta el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'
+              : 'Define el título, las respuestas y las preguntas. Guarda el borrador y publícalo cuando esté listo.'}
+          </p>
+        </div>
+        {draftDeleteAvailable && (
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <Button
+              type="button"
+              outlined
+              severity="danger"
+              label="Eliminar borrador"
+              disabled={deleteDisabled}
+              onClick={() => {
+                if (deleteDisabled || targetDraftId === null) return
+                requestDelete(targetDraftId)
+              }}
+              className="min-h-11 w-full sm:w-auto"
+            />
+          </div>
+        )}
       </header>
 
       {load === 'loading' && (
@@ -365,6 +404,26 @@ export function VersionedTemplateCreation({
         >
           <p className="m-0 wrap-anywhere">No pudimos actualizar la lista. Reintenta antes de continuar.</p>
         </div>
+      )}
+
+      {lifecycleText !== null && (
+        <div
+          role={lifecycleSuccess ? 'status' : 'alert'}
+          className={lifecycleSuccess
+            ? 'rounded-2xl border border-solid border-green-200 bg-green-50 p-4 text-sm text-green-950'
+            : 'rounded-2xl border border-solid border-red-200 bg-red-50 p-4 text-sm text-red-950'}
+        >
+          <p className="m-0 wrap-anywhere">{lifecycleText}</p>
+        </div>
+      )}
+
+      {confirmation !== null && (
+        <TemplateLifecycleConfirmation
+          target={confirmation}
+          status={lifecycleStatus}
+          onCancel={cancelConfirmation}
+          onConfirm={() => void confirmLifecycle()}
+        />
       )}
     </div>
   )
