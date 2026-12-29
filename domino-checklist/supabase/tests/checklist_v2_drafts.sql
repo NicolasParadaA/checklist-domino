@@ -581,6 +581,7 @@ begin
       'checklist_inspection_v2_pending',
       'checklist_inspection_v2_submit',
       'checklist_template_v2_admin_guard',
+      'checklist_template_v2_lifecycle_list',
       'checklist_template_v2_list',
       'checklist_template_v2_publish',
       'checklist_template_v2_read',
