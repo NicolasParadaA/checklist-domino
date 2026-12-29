@@ -217,7 +217,7 @@ En un proyecto nuevo, el envío y el historial requieren las migraciones
 [006](supabase/migrations/202612090006_inspection_history.sql), después de las anteriores.
 Comprobá cuáles faltan antes de aplicar cualquier migración. La aplicación no las ejecuta.
 
-## Respuestas configurables y auditoría opcional (v2, opt-in)
+## Respuestas configurables y auditoría opcional (v2)
 
 Las versiones v2 permiten definir por plantilla las opciones de respuesta (conjunto
 predeterminado y ajustes por pregunta) y, opcionalmente, activar auditoría con puntaje
@@ -227,14 +227,12 @@ al guardar el primer envío válido; la interfaz muestra el porcentaje, veredict
 puntajes y etiquetas almacenados sin recalcularlos. Las inspecciones v1 conservan sus
 respuestas posicionales y su porcentaje de cumplimiento separado de las auditorías v2.
 
-Las opciones de composición de `createAppServices` son independientes y siguen
-desactivadas por defecto para composición explícita y pruebas:
-`versionedAdministration: true` activa los paneles v2 de plantillas y asignaciones;
-`versionedInspections: true` activa la bandeja y el historial mixtos v1/v2. La
-aplicación construida para producción usa `createDeployedAppServices`, que activa
-explícitamente ambas opciones; no hay variable de entorno ni activación automática.
-Sin esas opciones, las rutas siguen usando los contratos v1. Con la administración v2
-activa, `/checklists` descubre el esquema de cada versión y publica solo borradores v2
+`createAppServices` compone siempre, sobre un único cliente Supabase compartido, la
+autenticación, el transporte schema 1 de apertura/lectura/envío de inspecciones y
+ambos carriles versionados: la bandeja y el historial mixtos v1/v2 y los paneles v2
+de plantillas y asignaciones. No hay opciones de composición, sondeo ni fallback a los
+contratos v1 de plantillas, asignaciones o historial. Con la administración v2,
+`/checklists` descubre el esquema de cada versión y publica solo borradores v2
 con su revisión esperada. El botón **+ Nueva plantilla** abre la ruta dedicada
 `/checklists/nueva`, con una pantalla semántica de creación (datos generales,
 respuestas predeterminadas, preguntas, auditoría, resumen y publicación); los
@@ -263,10 +261,9 @@ El proyecto demo alojado `domino-checklist-demo` tiene aplicadas las migraciones
 [007](supabase/migrations/202612090007_checklist_answer_models.sql) a
 [015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql) además
 de las 001–006, y la 016 está aplicada con los perfiles y datos demo separados del
-ámbito real. La aplicación desplegada usa
-`createDeployedAppServices` con ambas opciones v2 activas. Para un proyecto nuevo se
-deben aplicar 001–016 en orden antes de construir la aplicación; la aplicación no
-ejecuta migraciones.
+ámbito real. La aplicación usa `createAppServices` con ambos carriles v2 y el
+transporte schema 1 de inspecciones. Para un proyecto nuevo se deben aplicar 001–016
+en orden antes de construir la aplicación; la aplicación no ejecuta migraciones.
 
 ## Configuración de la demo en Supabase
 
@@ -299,7 +296,7 @@ Los controles operativos se limitan a lo que admite el backend actual.
 | --- | --- |
 | Sucursales y métricas por sucursal | Asociar sucursales con usuarios, plantillas y asignaciones; definir permisos por sitio. |
 | Editor avanzado | Definir persistencia y versionado de secciones, descripción y reglas por ítem. Adaptar la vista previa al mismo modelo. |
-| Fotos y evidencia | Ampliar las reglas de respuesta, validación y almacenamiento por ítem o inspección. Las respuestas configurables y «No aplica» ya se admiten en versiones v2 opt-in. |
+| Fotos y evidencia | Ampliar las reglas de respuesta, validación y almacenamiento por ítem o inspección. Las respuestas configurables y «No aplica» ya se admiten en versiones v2. |
 | Borradores de inspección y «Seguir después» | Definir guardado y reanudación sin reemplazar una inspección enviada ni su versión fijada. |
 | Hallazgos, planes de acción, documentos y configuración | Implementar datos, acciones y permisos. Definir metas y comparaciones antes de mostrar indicadores. |
 | Nombres de trabajadores en el historial | Resolver cómo leer rótulos sin exponer datos de cuentas a roles no autorizados. Por ahora el historial muestra el identificador. |
@@ -309,7 +306,7 @@ Los controles operativos se limitan a lo que admite el backend actual.
 - `npm test` ejecuta pruebas con clientes simulados. No verifica la autenticación
   alojada, las políticas RLS aplicadas en remoto ni un envío real.
 - Para probar el flujo de bandeja sin tocar Supabase:
-  `npm test -- src/features/assignments/components/AssignmentInbox.test.tsx`.
+  `npm test -- src/features/assignments/components/VersionedAssignmentInbox.test.tsx`.
 - Las comprobaciones SQL locales con PGlite usan una sola conexión: verifican permisos
   con roles sintéticos, rechazos, rollback y reintentos secuenciales, pero no prueban
   carreras entre transacciones simultáneas ni el comportamiento alojado de PostgREST/JWT.

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { AREA_LABELS } from '../../../shared/kernel/workAreas'
-import type { InspectionHistoryAttempt } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryAttempt } from '../api/inspectionHistoryTypes'
 import { formatSantiagoDateTime } from '../model/historyCalendar'
 import { inspectionAttemptPath } from '../model/inspectionHistoryNavigation'
 

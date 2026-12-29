@@ -1,4 +1,4 @@
-import type { InspectionHistoryFilter } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryFilter } from '../api/inspectionHistoryTypes'
 import { UUID_PATTERN } from '../../../shared/kernel/identifiers'
 import { TEMPLATE_AREAS, type TemplateArea } from '../../../shared/kernel/workAreas'
 import { historyDateBounds } from './historyCalendar'

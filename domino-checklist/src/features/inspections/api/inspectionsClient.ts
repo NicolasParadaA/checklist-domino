@@ -39,13 +39,11 @@ export type InspectionsResult<T> =
   | { readonly ok: false; readonly reason: FailureReason }
 
 export type InspectionsClient = {
-  listPending(): Promise<InspectionsResult<readonly WorkerAssignment[]>>
   open(assignmentId: string): Promise<InspectionsResult<OpenedInspection>>
   submit(input: SubmitInspectionInput): Promise<InspectionsResult<SubmittedInspection>>
 }
 
 const UNCONFIRMED = { ok: false, reason: 'unconfirmed' } as const
-const PENDING_PAGE_SIZE = 100
 /** PostgREST serializes `timestamptz` as a zoned instant; this is not a calendar date. */
 const INSTANT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/
 
@@ -93,42 +91,6 @@ function failure(code: string): InspectionsResult<never> {
 /** Uses the signed-in SDK instance; PostgreSQL, not this adapter, authorizes every call. */
 export function createInspectionsClient(client: SupabaseClient): InspectionsClient {
   return {
-    async listPending() {
-      try {
-        const pending: WorkerAssignment[] = []
-        const seen = new Set<string>()
-        let expected: number | null = null
-        let from = 0
-        for (;;) {
-          // The exact count is what proves a configured result cap did not truncate.
-          const { data, error, count } = await client
-            .rpc('checklist_inspection_pending', undefined, { count: 'exact' })
-            .order('due_on', { ascending: true })
-            .order('id', { ascending: true })
-            .range(from, from + PENDING_PAGE_SIZE - 1)
-          if (error) return failure(error.code)
-          if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) return UNCONFIRMED
-          if (expected === null) expected = count
-          // A count that moves between pages means the pending set changed mid-read.
-          if (count !== expected) return UNCONFIRMED
-          if (!Array.isArray(data) || data.length > PENDING_PAGE_SIZE) return UNCONFIRMED
-          for (const row of data) {
-            const assignment = parseWorkerAssignment(row)
-            if (!assignment || seen.has(assignment.id)) return UNCONFIRMED
-            seen.add(assignment.id)
-            pending.push(assignment)
-          }
-          if (pending.length > expected) return UNCONFIRMED
-          if (pending.length === expected) return { ok: true, data: pending }
-          // A short page cannot satisfy the exact count, so it is not a complete list.
-          if (data.length < PENDING_PAGE_SIZE) return UNCONFIRMED
-          from += PENDING_PAGE_SIZE
-        }
-      } catch {
-        return UNCONFIRMED
-      }
-    },
-
     async open(assignmentId) {
       try {
         const { data, error } = await client.rpc('checklist_inspection_open', {

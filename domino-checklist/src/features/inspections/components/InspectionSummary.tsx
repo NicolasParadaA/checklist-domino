@@ -1,4 +1,4 @@
-import type { InspectionHistoryAttempt } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryAttempt } from '../api/inspectionHistoryTypes'
 import { historyMetrics } from '../model/historyMetrics'
 
 const percent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 1 })

@@ -104,6 +104,7 @@ describe('createAppServices', () => {
     expect(factory).toHaveBeenCalledExactlyOnceWith(config.url, config.publishableKey)
     expect(services.auth).toBeDefined()
     expect(services.inspections).toBeDefined()
+    expect(services.inspections).not.toHaveProperty('listPending')
     expect(services.versionedInspections.worker).toBeDefined()
     expect(services.versionedInspections.history).toBeDefined()
     expect(services.versionedAdministration.templates).toBeDefined()

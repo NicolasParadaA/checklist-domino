@@ -3,7 +3,7 @@ import { Message } from 'primereact/message'
 import { useCallback, useId, useState, type FormEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { AREA_LABELS } from '../../../shared/kernel/workAreas'
-import type { InspectionHistoryFilter } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryFilter } from '../api/inspectionHistoryTypes'
 import type {
   VersionedInspectionHistoryAttempt,
   VersionedInspectionHistoryAttemptV1,

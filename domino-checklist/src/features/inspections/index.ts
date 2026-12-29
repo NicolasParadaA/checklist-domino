@@ -1,8 +1,5 @@
 export { InspectionDetail, type InspectionSubmission } from './components/InspectionDetail'
 export { InspectionForm } from './components/InspectionForm'
-export { InspectionHistoryDetail } from './components/InspectionHistoryDetail'
-export { InspectionHome } from './components/InspectionHome'
-export { InspectionHistoryPanel } from './components/InspectionHistoryPanel'
 export { VersionedInspectionHistoryDetail } from './components/VersionedInspectionHistoryDetail'
 export { VersionedInspectionHistoryPanel } from './components/VersionedInspectionHistoryPanel'
 export { VersionedInspectionHome } from './components/VersionedInspectionHome'
@@ -11,16 +8,11 @@ export { VersionedInspectionResult } from './components/VersionedInspectionResul
 export type { VersionedInspectionResultProps } from './components/VersionedInspectionResult'
 export { VersionedWorkerInspectionDetail } from './components/VersionedWorkerInspectionDetail'
 export { HistorySummary } from './components/InspectionSummary'
-export {
-  createInspectionHistoryClient,
-  type InspectionHistoryAnswer,
-  type InspectionHistoryAttempt,
-  type InspectionHistoryClient,
-  type InspectionHistoryDetailClient,
-  type InspectionHistoryDetailResult,
-  type InspectionHistoryFilter,
-  type InspectionHistoryResult,
-} from './api/inspectionHistoryClient'
+export type {
+  InspectionHistoryAnswer,
+  InspectionHistoryAttempt,
+  InspectionHistoryFilter,
+} from './api/inspectionHistoryTypes'
 export {
   createVersionedInspectionHistoryClient,
   type VersionedInspectionHistoryAttempt,

@@ -5,7 +5,7 @@ import type {
   InspectionHistoryAnswer,
   InspectionHistoryAttempt,
   InspectionHistoryFilter,
-} from './inspectionHistoryClient'
+} from './inspectionHistoryTypes'
 import {
   parseVersionedAuditResult,
   parseVersionedStoredAnswers,

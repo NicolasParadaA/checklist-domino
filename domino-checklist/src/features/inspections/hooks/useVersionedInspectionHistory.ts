@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { InspectionHistoryFilter } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryFilter } from '../api/inspectionHistoryTypes'
 import type {
   VersionedInspectionHistoryClient,
   VersionedInspectionHistoryResult,

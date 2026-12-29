@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import type { InspectionHistoryAttempt } from '../api/inspectionHistoryClient'
+import type { InspectionHistoryAttempt } from '../api/inspectionHistoryTypes'
 import { historyActivity } from '../model/historyActivity'
 import { RecentInspections } from './RecentInspections'
 
