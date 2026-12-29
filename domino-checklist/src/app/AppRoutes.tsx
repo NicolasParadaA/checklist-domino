@@ -9,6 +9,7 @@ import type { ActiveSessionState } from '../features/auth'
 import {
   InspectionHistoryDetail, InspectionHistoryPanel, InspectionHome,
   VersionedInspectionHistoryDetail, VersionedInspectionHistoryPanel,
+  VersionedInspectionHome,
 } from '../features/inspections'
 import {
   CHECKLIST_CREATION_PATH,
@@ -54,7 +55,14 @@ export function AppRoutes({ state, services }: {
       {state.role === 'admin' ? (
         <>
           <Route path={SECTION_PATHS.inicio} element={services.inspectionHistory ? (
-            <InspectionHome key={`inspection-home:${state.userId}`} client={services.inspectionHistory} />
+            versionedInspections ? (
+              <VersionedInspectionHome
+                key={`versioned-inspection-home:${state.userId}`}
+                client={versionedInspections.history}
+              />
+            ) : (
+              <InspectionHome key={`inspection-home:${state.userId}`} client={services.inspectionHistory} />
+            )
           ) : <></>} />
           {versionedAdministration ? (
             <>

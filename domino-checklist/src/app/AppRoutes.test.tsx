@@ -523,22 +523,36 @@ describe('AppRoutes adapter composition', () => {
     )
   })
 
-  it('keeps the opt-in administrator dashboard on legacy history and never consumes v2 metrics', async () => {
+  it('wires the opt-in administrator dashboard to versioned history without legacy reads', async () => {
     const fakes = createServices({ versioned: true })
-    fakes.historyList.mockResolvedValue({ ok: true, data: [legacyHistoryAttempt] })
     fakes.versionedHistoryList.mockResolvedValue({
       ok: true,
-      data: [versionedHistoryAttempt],
+      data: [versionedHistoryAttempt, legacyVersionedAttempt],
     })
     renderRoutes(fakes.services, adminState, '/')
 
-    expect(await screen.findByRole('region', { name: 'Resumen del historial' }))
-      .toBeInTheDocument()
-    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
-    expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
+    const configurableSummary = await screen.findByRole('region', {
+      name: 'Resumen de inspecciones configurables',
+    })
+    await waitFor(() => expect(fakes.versionedHistoryList).toHaveBeenCalledExactlyOnceWith({}))
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(fakes.versionedHistoryRead).not.toHaveBeenCalled()
     expect(fakes.versionedWorkerListPending).not.toHaveBeenCalled()
-    const summary = screen.getByRole('region', { name: 'Resumen del historial' })
+    expect(within(configurableSummary).getByText('Aprobadas', { selector: 'dt' }).nextElementSibling)
+      .toHaveTextContent(/^1$/)
+    const legacySummary = screen.getByRole('region', { name: 'Resumen del historial' })
+    expect(within(legacySummary).getByText('Intentos', { selector: 'dt' }).nextElementSibling)
+      .toHaveTextContent(/^1$/)
+  })
+
+  it('keeps the default administrator home on legacy history when versioned services are absent', async () => {
+    const fakes = createServices()
+    fakes.historyList.mockResolvedValue({ ok: true, data: [legacyHistoryAttempt] })
+    renderRoutes(fakes.services, adminState, '/')
+
+    const summary = await screen.findByRole('region', { name: 'Resumen del historial' })
+    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
+    expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
     expect(within(summary).getByText('Intentos', { selector: 'dt' }).nextElementSibling)
       .toHaveTextContent(/^1$/)
   })
@@ -564,12 +578,12 @@ describe('AppRoutes adapter composition', () => {
 
     expect(await screen.findByRole('region', { name: 'Resumen del historial' }))
       .toBeInTheDocument()
-    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
+    await waitFor(() => expect(fakes.versionedHistoryList).toHaveBeenCalledExactlyOnceWith({}))
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
     expect(fakes.versionedWorkerListPending).not.toHaveBeenCalled()
     expect(fakes.versionedWorkerOpen).not.toHaveBeenCalled()
     expect(fakes.versionedWorkerSubmit).not.toHaveBeenCalled()
-    expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
   })
 
   it('keeps explicit opt-in failures on versioned adapters without probing or falling back to v1', async () => {
@@ -943,26 +957,27 @@ describe('AppRoutes adapter composition', () => {
     expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()
   })
 
-  it('keeps an opt-in administrator /bandeja redirect on the legacy dashboard history metrics', async () => {
+  it('keeps an opt-in administrator /bandeja redirect on the versioned dashboard metrics', async () => {
     const fakes = createServices({ versioned: true, versionedAdministration: true })
-    fakes.historyList.mockResolvedValue({ ok: true, data: [legacyHistoryAttempt] })
     fakes.versionedHistoryList.mockResolvedValue({
       ok: true,
       data: [versionedHistoryAttempt],
     })
     renderRoutes(fakes.services, adminState, '/bandeja')
 
-    expect(await screen.findByRole('region', { name: 'Resumen del historial' }))
+    expect(await screen.findByRole('region', { name: 'Resumen de inspecciones configurables' }))
       .toBeInTheDocument()
-    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
-    expect(fakes.versionedHistoryList).not.toHaveBeenCalled()
+    await waitFor(() => expect(fakes.versionedHistoryList).toHaveBeenCalledExactlyOnceWith({}))
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(fakes.versionedHistoryRead).not.toHaveBeenCalled()
     expect(fakes.versionedWorkerListPending).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
     expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
     expect(fakes.assignmentsListMine).not.toHaveBeenCalled()
-    const summary = screen.getByRole('region', { name: 'Resumen del historial' })
-    expect(within(summary).getByText('Intentos', { selector: 'dt' }).nextElementSibling)
+    const summary = screen.getByRole('region', { name: 'Resumen de inspecciones configurables' })
+    expect(within(summary).getByText('Inspecciones configurables', { selector: 'dt' }).nextElementSibling)
+      .toHaveTextContent(/^1$/)
+    expect(within(summary).getByText('Aprobadas', { selector: 'dt' }).nextElementSibling)
       .toHaveTextContent(/^1$/)
   })
 

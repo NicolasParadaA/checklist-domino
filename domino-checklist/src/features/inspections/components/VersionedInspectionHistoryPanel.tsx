@@ -13,7 +13,6 @@ import type {
 import { useVersionedInspectionHistory } from '../hooks/useVersionedInspectionHistory'
 import { formatSantiagoDateTime } from '../model/historyCalendar'
 import { historyActivity } from '../model/historyActivity'
-import { historyMetrics } from '../model/historyMetrics'
 import {
   EMPTY_INSPECTION_HISTORY_DRAFT, parseInspectionHistorySearch, sameInspectionHistoryDraft,
   serializeInspectionHistoryDraft, type InspectionHistoryDraft, type InspectionHistoryFilterError,
@@ -28,7 +27,8 @@ import {
 import { InspectionHistoryAttemptCard } from './InspectionHistoryAttemptCard'
 import { InspectionHistoryFilters } from './InspectionHistoryFilters'
 import { InspectionOverview } from './InspectionOverview'
-import { HistorySummary } from './InspectionSummary'
+import { HistorySummary, MIXED_LEGACY_SCOPE_NOTE } from './InspectionSummary'
+import { RecentInspections } from './RecentInspections'
 
 type ListState = {
   readonly search: string
@@ -44,7 +44,6 @@ const FILTER_MESSAGES = {
   'empty-date': 'Ingresa fechas válidas.',
 } as const
 
-const percent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 1 })
 const storedPercent = new Intl.NumberFormat('es-CL', { style: 'percent', maximumFractionDigits: 2 })
 const points = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 })
 
@@ -207,7 +206,7 @@ function VersionedHistoryResults({
       {result?.ok && showLegacyDashboard && (
         <>
           {composition.mixed
-            ? <MixedLegacySummary attempts={legacyAttempts} />
+            ? <HistorySummary attempts={legacyAttempts} note={MIXED_LEGACY_SCOPE_NOTE} />
             : <HistorySummary attempts={legacyAttempts} />}
           {composition.mixed
             ? (
@@ -254,37 +253,6 @@ function VersionedHistoryResults({
   )
 }
 
-function MixedLegacySummary({ attempts }: {
-  attempts: readonly VersionedInspectionHistoryAttemptV1[]
-}) {
-  const metrics = historyMetrics(attempts)
-  const rates = [
-    { label: 'Conformidad de respuestas', compact: metrics.complianceRate === null, value: metrics.complianceRate === null ? 'Sin respuestas evaluadas' : percent.format(metrics.complianceRate), icon: 'pi-check-circle', surface: 'bg-green-50', accent: 'text-green-800' },
-    { label: 'Intentos', value: metrics.attempts, icon: 'pi-clipboard', surface: 'bg-blue-50', accent: 'text-blue-800' },
-    { label: 'Respuestas no conformes', value: metrics.nonCompliant, icon: 'pi-exclamation-triangle', surface: 'bg-amber-50', accent: 'text-amber-800' },
-    { label: 'Respuestas conformes', value: metrics.compliant, icon: 'pi-check-square', surface: 'bg-violet-50', accent: 'text-violet-800' },
-  ]
-  return (
-    <section aria-label="Resumen del historial" className="space-y-3">
-      <dl className="m-0 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {rates.map(({ label, value, icon, surface, accent, compact }) => (
-          <div key={label} className={`flex min-w-0 flex-col gap-3 rounded-xl p-4 ${surface}`}>
-            <dt className="flex items-start gap-3 text-sm font-semibold text-slate-900">
-              <span aria-hidden="true" className={`pi ${icon} text-xl ${accent}`} />{label}
-            </dt>
-            <dd className={`m-0 font-bold text-slate-950 tabular-nums ${compact ? 'text-base' : 'text-3xl'}`}>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="m-0 text-sm text-slate-600">
-        Solo inspecciones legacy (esquema 1): las métricas de conformidad y la actividad de resumen
-        se calculan con las inspecciones legacy mostradas; las inspecciones configurables
-        (esquema 2) no se incluyen.
-      </p>
-    </section>
-  )
-}
-
 function MixedHistoryOverview({ attempts, legacyAttempts, search = '' }: {
   attempts: readonly VersionedInspectionHistoryAttempt[]
   legacyAttempts: readonly VersionedInspectionHistoryAttemptV1[]
@@ -293,7 +261,6 @@ function MixedHistoryOverview({ attempts, legacyAttempts, search = '' }: {
   const id = useId()
   const activity = historyActivity(legacyAttempts)
   const peak = Math.max(1, ...activity.map((day) => day.compliant + day.nonCompliant))
-  const latest = attempts.slice(0, 4)
   const panel = 'm-0 min-w-0 rounded-2xl border border-solid border-slate-200 bg-white p-4 shadow-sm sm:p-6'
 
   return (
@@ -334,29 +301,7 @@ function MixedHistoryOverview({ attempts, legacyAttempts, search = '' }: {
           </>
         ) : <p className="m-0 mt-4 text-sm text-slate-600">No hay respuestas legacy para graficar.</p>}
       </figure>
-      <section aria-labelledby={`${id}-recent`} className={panel}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id={`${id}-recent`} className="m-0 text-lg font-semibold">Últimas inspecciones</h3>
-        </div>
-        <p className="m-0 mt-2 text-sm text-slate-600">Resultados de esta consulta</p>
-        {latest.length ? (
-          <ul className="m-0 mt-3 list-none divide-y divide-slate-100 p-0">
-            {latest.map((entry) => (
-              <li key={entry.attemptId}>
-                <Link to={{ pathname: inspectionAttemptPath(entry.attemptId), search }}
-                  className="flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-2 py-3 text-slate-900 no-underline hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-blue-700">
-                  <span className="pi pi-file rounded-xl bg-slate-100 p-2 text-slate-600" aria-hidden="true" />
-                  <span className="grid min-w-0 flex-1 gap-1 wrap-anywhere">
-                    <strong className="text-sm">{entry.title} · intento {entry.attemptNo}</strong>
-                    <time dateTime={entry.submittedAt} className="text-xs text-slate-600">{formatSantiagoDateTime(entry.submittedAt)}</time>
-                  </span>
-                  <span className="pi pi-arrow-right text-blue-700" aria-hidden="true" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="m-0 mt-4 text-sm text-slate-600">No hay inspecciones recientes para mostrar.</p>}
-      </section>
+      <RecentInspections attempts={attempts} search={search} />
     </div>
   )
 }
