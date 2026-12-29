@@ -10,7 +10,7 @@ asignaciones ni inspecciones guardadas.
 
 | Rol | Qué puede hacer |
 | --- | --- |
-| Administrador | Buscar plantillas, editar y publicar versiones, asignar checklists y consultar el historial, su resumen y el detalle de cada intento (solo lectura). |
+| Administrador | Buscar plantillas, editar y publicar versiones, archivar checklists, eliminar borradores v2 sin uso, asignar checklists y consultar el historial, su resumen y el detalle de cada intento (solo lectura). |
 | Trabajador | Abrir su bandeja, completar un checklist asignado y comprobar el estado de un envío. |
 
 No hay registro público. La navegación muestra las secciones disponibles una vez
@@ -108,7 +108,34 @@ La aplicación no ejecuta migraciones ni marca datos demo por sí sola.
   funcionan sobre las versiones cargadas, sin una consulta por cada cambio de filtro.
 - **Nueva plantilla** abre el editor de título, área e ítems ordenados. Guardá el
   borrador antes de publicar; editar una versión publicada crea un borrador nuevo.
+  Esa pantalla de creación conserva la lista de plantillas anterior; el panel usa la
+  lectura de metadatos de ciclo de vida sin reemplazar la ruta ni el contrato antiguos.
 - Si un guardado no se pudo confirmar, usá **Actualizar lista** antes de volver a editar.
+
+### Ciclo de vida de plantillas
+
+- **Archivar checklist** aparece una vez por plantilla publicada activa, no por cada
+  versión; también alcanza a una plantilla publicada solo en v1. Archivar saca todas
+  sus versiones de las nuevas asignaciones y deja de mostrarla entre las activas, pero
+  **no** elimina asignaciones ni historial existentes. La casilla **Ver archivadas**
+  muestra las plantillas archivadas y su estado **Archivada**.
+- **Eliminar borrador** aparece solo en filas v2 sin publicar. Es una eliminación
+  definitiva que afecta únicamente a ese borrador; si otras versiones o el resto de la
+  plantilla siguen existiendo, permanecen. Los borradores de plantillas archivadas se
+  pueden seguir editando, publicando o eliminando desde **Ver archivadas**.
+- Cada acción abre una confirmación accesible que nombra la plantilla y la versión
+  cuando corresponde; cancelar con **Cancelar** o Escape no envía ninguna escritura y
+  el foco vuelve al control o al encabezado de la lista si la fila desaparece.
+- Las acciones se bloquean mientras el editor está abierto, hay una actualización o
+  publicación en curso o se está confirmando otra acción. Si el resultado no se puede
+  confirmar, el panel solo relee la lista autoritativa: no supone la ausencia de la fila,
+  no reintenta automáticamente y exige **Actualizar lista** y una confirmación nueva
+  cuando corresponda. Si el borrador tiene referencias, se informa sin borrar ni
+  reintentar.
+- Límites: no hay flujo para restaurar plantillas archivadas ni para eliminar
+  versiones publicadas o plantillas completas. Si faltan las migraciones 017 o 018, las
+  acciones de ciclo de vida no están disponibles y la lista lo informa; la app no
+  aplica migraciones.
 
 ## Asignación de checklists (administrador)
 
@@ -262,16 +289,24 @@ El proyecto demo alojado `domino-checklist-demo` tiene aplicadas las migraciones
 [015](supabase/migrations/202612090015_checklist_v2_assignment_idempotency.sql) además
 de las 001–006, y la 016 está aplicada con los perfiles y datos demo separados del
 ámbito real. La aplicación usa `createAppServices` con ambos carriles v2 y el
-transporte schema 1 de inspecciones. Para un proyecto nuevo se deben aplicar 001–016
-en orden antes de construir la aplicación; la aplicación no ejecuta migraciones.
+transporte schema 1 de inspecciones. Este repositorio agrega la
+[017 de archivo](supabase/migrations/202612090017_checklist_template_archive.sql) y la
+[018 de eliminación de borradores](supabase/migrations/202612090018_checklist_template_draft_deletion.sql):
+para usar las acciones de ciclo de vida hay que aplicar **017 y luego 018** después de
+016, antes de compilar o desplegar el frontend compatible; sin ellas el panel informa
+que la administración versionada no está disponible. Para un proyecto nuevo se deben
+aplicar 001–018 en orden antes de construir la aplicación; la aplicación no ejecuta
+migraciones.
 
 ## Configuración de la demo en Supabase
 
 1. En el proyecto dedicado `domino-checklist-demo`, comprobá que la Data API esté
    habilitada. Aplicá una sola vez las migraciones
    [001](supabase/migrations/202612090001_demo_profiles.sql) a
-   [016](supabase/migrations/202612090016_demo_data_isolation.sql) en orden. La
-   aplicación no ejecuta migraciones.
+   [018](supabase/migrations/202612090018_checklist_template_draft_deletion.sql) en
+   orden, con la 017 antes que la 018. La 017 y la 018 deben estar aplicadas antes de
+   usar el frontend con archivo y eliminación de borradores. La aplicación no ejecuta
+   migraciones.
 2. Creá dos cuentas ficticias en **Authentication → Users** y asignales, desde el
    panel de administración, una fila de `public.app_profiles` con su UUID de
    Supabase Auth y el rol correspondiente (`admin` o `worker`). Para las cuentas demo,
@@ -314,6 +349,10 @@ Los controles operativos se limitan a lo que admite el backend actual.
   simulados permitieron crear, editar y publicar una versión v2; tras una respuesta
   perdida, el reintento manual envió la misma clave. La actualización de opciones no
   reenviaba la asignación. Esto no verifica un flujo completo contra Supabase.
+- Las pruebas de ciclo de vida usan clientes simulados: verifican confirmación,
+  cancelación sin escritura, relectura tras resultado incierto y bloqueo de acciones
+  solapadas, pero no prueban las migraciones 017/018 ni carreras en el proyecto alojado.
 - La app no aplica migraciones ni aprovisiona el proyecto remoto al iniciar. No permite
-  corregir inspecciones ya enviadas, registrar cuentas, enviar invitaciones o notificaciones.
-  La validación local no autoriza aplicar migraciones, publicar la rama ni desplegarla.
+  corregir inspecciones ya enviadas, restaurar plantillas archivadas, registrar cuentas,
+  enviar invitaciones o notificaciones. La validación local no autoriza aplicar
+  migraciones, publicar la rama ni desplegarla.

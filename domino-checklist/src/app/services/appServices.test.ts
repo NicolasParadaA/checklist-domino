@@ -14,6 +14,8 @@ const workerId = '44444444-4444-4444-8444-444444444444'
 const createdAssignmentId = '88888888-8888-4888-8888-888888888888'
 const creationKey = '77777777-7777-4777-8777-777777777777'
 const attemptId = 'd2222222-2222-4222-8222-222222222222'
+const draftRevision = 'f4444444-4444-4444-8444-444444444444'
+const archivedAt = '2026-12-10T12:00:00.000Z'
 
 const openedRow = {
   id: assignmentId,
@@ -72,9 +74,26 @@ function createBackend() {
         return Promise.resolve({ data: name === 'checklist_inspection_submit' ? attemptId : createdAssignmentId, error: null })
       }
       if (name === 'checklist_template_v2_list'
+        || name === 'checklist_template_v2_lifecycle_list'
         || name === 'checklist_assignment_v2_published'
         || name === 'checklist_assignment_workers') {
         return Promise.resolve({ data: [], error: null })
+      }
+      if (name === 'checklist_template_archive') {
+        return Promise.resolve({
+          data: { template_id: args?.p_template_id, archived_at: archivedAt },
+          error: null,
+        })
+      }
+      if (name === 'checklist_template_v2_delete_draft') {
+        return Promise.resolve({
+          data: {
+            template_id: args?.p_template_id,
+            version_id: args?.p_version_id,
+            template_removed: false,
+          },
+          error: null,
+        })
       }
       return {
         order() {
@@ -134,6 +153,18 @@ describe('createAppServices', () => {
       .resolves.toEqual({ ok: true, data: [] })
     await expect(services.versionedAdministration.templates.list())
       .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration.templates.listLifecycle())
+      .resolves.toEqual({ ok: true, data: [] })
+    await expect(services.versionedAdministration.templates.archive(templateVersionId))
+      .resolves.toEqual({ ok: true, data: { templateId: templateVersionId, archivedAt } })
+    await expect(services.versionedAdministration.templates.deleteDraft(
+      templateVersionId,
+      attemptId,
+      draftRevision,
+    )).resolves.toEqual({
+      ok: true,
+      data: { templateId: templateVersionId, versionId: attemptId, templateRemoved: false },
+    })
     await expect(services.versionedAdministration.assignments.listPublished())
       .resolves.toEqual({ ok: true, data: [] })
     await expect(services.versionedAdministration.assignments.listWorkers())
@@ -169,6 +200,16 @@ describe('createAppServices', () => {
         args: { p_area: null, p_from: null, p_to: null, p_worker_id: null },
       },
       { name: 'checklist_template_v2_list', args: undefined },
+      { name: 'checklist_template_v2_lifecycle_list', args: undefined },
+      { name: 'checklist_template_archive', args: { p_template_id: templateVersionId } },
+      {
+        name: 'checklist_template_v2_delete_draft',
+        args: {
+          p_template_id: templateVersionId,
+          p_version_id: attemptId,
+          p_expected_draft_revision: draftRevision,
+        },
+      },
       { name: 'checklist_assignment_v2_published', args: undefined },
       { name: 'checklist_assignment_workers', args: undefined },
       {

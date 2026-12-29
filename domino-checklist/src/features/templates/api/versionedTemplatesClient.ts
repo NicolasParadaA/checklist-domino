@@ -30,12 +30,28 @@ export type VersionedTemplateMetadata = {
   readonly draftRevision: string | null
 }
 
+export type VersionedTemplateLifecycleMetadata = VersionedTemplateMetadata & {
+  readonly archivedAt: string | null
+}
+
+export type VersionedTemplateArchiveResult = {
+  readonly templateId: string
+  readonly archivedAt: string
+}
+
+export type VersionedTemplateDeleteDraftResult = {
+  readonly templateId: string
+  readonly versionId: string
+  readonly templateRemoved: boolean
+}
+
 export type VersionedTemplatesFailureReason =
   | 'unauthorized'
   | 'stale'
   | 'missing'
   | 'invalid'
   | 'unsupported'
+  | 'referenced'
   | 'unconfirmed'
 
 export type VersionedTemplatesResult<T> =
@@ -66,12 +82,19 @@ export type SaveVersionedTemplateDraftInput =
 export type VersionedTemplatesClient = {
   read(versionId: string): Promise<VersionedTemplatesResult<VersionedTemplateVersion | null>>
   list(): Promise<VersionedTemplatesResult<readonly VersionedTemplateMetadata[]>>
+  listLifecycle(): Promise<VersionedTemplatesResult<readonly VersionedTemplateLifecycleMetadata[]>>
   saveDraft(input: SaveVersionedTemplateDraftInput): Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
   publish(
     templateId: string,
     versionId: string,
     expectedDraftRevision: string,
   ): Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
+  archive(templateId: string): Promise<VersionedTemplatesResult<VersionedTemplateArchiveResult>>
+  deleteDraft(
+    templateId: string,
+    versionId: string,
+    expectedDraftRevision: string,
+  ): Promise<VersionedTemplatesResult<VersionedTemplateDeleteDraftResult>>
 }
 
 const UNCONFIRMED = { ok: false, reason: 'unconfirmed' } as const
@@ -107,15 +130,21 @@ function adminFailure(code: string): VersionedTemplatesResult<never> {
   return UNCONFIRMED
 }
 
+function lifecycleFailure(code: string): VersionedTemplatesResult<never> {
+  if (code === '42501') return { ok: false, reason: 'unauthorized' }
+  if (code === '40001' || code === 'P0002') return { ok: false, reason: 'stale' }
+  if (code === '23503') return { ok: false, reason: 'referenced' }
+  if (code === '22023') return { ok: false, reason: 'invalid' }
+  if (code === '55000' || code === 'PGRST202') return { ok: false, reason: 'unsupported' }
+  return UNCONFIRMED
+}
+
 const METADATA_KEYS = [
   'id', 'template_id', 'version', 'title', 'area', 'published_at', 'answer_schema', 'draft_revision',
 ] as const
+const LIFECYCLE_METADATA_KEYS = [...METADATA_KEYS, 'archived_at'] as const
 
-function parseTemplateMetadata(row: unknown): VersionedTemplateMetadata | null {
-  if (!row || typeof row !== 'object' || Array.isArray(row)) return null
-  const raw = row as Record<string, unknown>
-  if (Object.keys(raw).length !== METADATA_KEYS.length
-    || !METADATA_KEYS.every((key) => Object.hasOwn(raw, key))) return null
+function parseMetadataFields(raw: Record<string, unknown>): VersionedTemplateMetadata | null {
   const id = normalizedUuid(raw.id)
   const templateId = normalizedUuid(raw.template_id)
   if (!id || !templateId) return null
@@ -155,13 +184,38 @@ function parseTemplateMetadata(row: unknown): VersionedTemplateMetadata | null {
   }
 }
 
-function parseTemplateMetadataList(data: unknown): VersionedTemplateMetadata[] | null {
+function parseTemplateMetadata(row: unknown): VersionedTemplateMetadata | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null
+  const raw = row as Record<string, unknown>
+  if (Object.keys(raw).length !== METADATA_KEYS.length
+    || !METADATA_KEYS.every((key) => Object.hasOwn(raw, key))) return null
+  return parseMetadataFields(raw)
+}
+
+function parseLifecycleMetadata(row: unknown): VersionedTemplateLifecycleMetadata | null {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return null
+  const raw = row as Record<string, unknown>
+  if (Object.keys(raw).length !== LIFECYCLE_METADATA_KEYS.length
+    || !LIFECYCLE_METADATA_KEYS.every((key) => Object.hasOwn(raw, key))) return null
+  const metadata = parseMetadataFields(raw)
+  if (!metadata) return null
+  let archivedAt: string | null
+  if (raw.archived_at === null) archivedAt = null
+  else if (isInstant(raw.archived_at)) archivedAt = raw.archived_at
+  else return null
+  return { ...metadata, archivedAt }
+}
+
+function parseTemplateMetadataList<T extends VersionedTemplateMetadata>(
+  data: unknown,
+  parseRow: (row: unknown) => T | null,
+): T[] | null {
   if (!Array.isArray(data)) return null
-  const parsed: VersionedTemplateMetadata[] = []
+  const parsed: T[] = []
   const seenIds = new Set<string>()
   const seenVersions = new Set<string>()
   for (const row of data) {
-    const item = parseTemplateMetadata(row)
+    const item = parseRow(row)
     if (!item) return null
     const versionKey = `${item.templateId}|${item.version}`
     if (seenIds.has(item.id) || seenVersions.has(versionKey)) return null
@@ -170,6 +224,41 @@ function parseTemplateMetadataList(data: unknown): VersionedTemplateMetadata[] |
     parsed.push(item)
   }
   return parsed
+}
+
+function parseArchiveResult(
+  data: unknown,
+  expectedTemplateId: string,
+): VersionedTemplateArchiveResult | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const raw = data as Record<string, unknown>
+  if (Object.keys(raw).length !== 2
+    || !Object.hasOwn(raw, 'template_id')
+    || !Object.hasOwn(raw, 'archived_at')) return null
+  const templateId = normalizedUuid(raw.template_id)
+  if (!templateId || templateId !== expectedTemplateId) return null
+  const archivedAt = raw.archived_at
+  if (!isInstant(archivedAt)) return null
+  return { templateId, archivedAt }
+}
+
+function parseDeleteDraftResult(
+  data: unknown,
+  expectedTemplateId: string,
+  expectedVersionId: string,
+): VersionedTemplateDeleteDraftResult | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const raw = data as Record<string, unknown>
+  if (Object.keys(raw).length !== 3
+    || !Object.hasOwn(raw, 'template_id')
+    || !Object.hasOwn(raw, 'version_id')
+    || !Object.hasOwn(raw, 'template_removed')) return null
+  const templateId = normalizedUuid(raw.template_id)
+  const versionId = normalizedUuid(raw.version_id)
+  if (!templateId || templateId !== expectedTemplateId
+    || !versionId || versionId !== expectedVersionId) return null
+  if (typeof raw.template_removed !== 'boolean') return null
+  return { templateId, versionId, templateRemoved: raw.template_removed }
 }
 
 function parseVersionedVersion(row: unknown): VersionedTemplateVersion | null {
@@ -268,6 +357,10 @@ export function createVersionedTemplatesClient(client: SupabaseClient): Versione
     readonly key: string
     readonly promise: Promise<VersionedTemplatesResult<VersionedTemplateVersion>>
   } | null = null
+  let activeLifecycle: {
+    readonly key: string
+    readonly promise: Promise<VersionedTemplatesResult<unknown>>
+  } | null = null
 
   return {
     async read(versionId) {
@@ -288,7 +381,19 @@ export function createVersionedTemplatesClient(client: SupabaseClient): Versione
       try {
         const { data, error } = await client.rpc('checklist_template_v2_list')
         if (error) return adminFailure(error.code)
-        const listed = parseTemplateMetadataList(data)
+        const listed = parseTemplateMetadataList(data, parseTemplateMetadata)
+        if (!listed) return UNCONFIRMED
+        return { ok: true, data: listed }
+      } catch {
+        return UNCONFIRMED
+      }
+    },
+
+    async listLifecycle() {
+      try {
+        const { data, error } = await client.rpc('checklist_template_v2_lifecycle_list')
+        if (error) return adminFailure(error.code)
+        const listed = parseTemplateMetadataList(data, parseLifecycleMetadata)
         if (!listed) return UNCONFIRMED
         return { ok: true, data: listed }
       } catch {
@@ -347,6 +452,68 @@ export function createVersionedTemplatesClient(client: SupabaseClient): Versione
         return await promise
       } finally {
         if (activePublish?.promise === promise) activePublish = null
+      }
+    },
+
+    async archive(templateId) {
+      if (!isUuid(templateId)) return INVALID
+      const key = `archive|${templateId.toLowerCase()}`
+      if (activeLifecycle !== null) {
+        if (activeLifecycle.key === key) {
+          return activeLifecycle.promise as Promise<VersionedTemplatesResult<VersionedTemplateArchiveResult>>
+        }
+        return UNCONFIRMED
+      }
+      const promise = (async (): Promise<VersionedTemplatesResult<VersionedTemplateArchiveResult>> => {
+        try {
+          const { data, error } = await client.rpc('checklist_template_archive', {
+            p_template_id: templateId,
+          })
+          if (error) return lifecycleFailure(error.code)
+          const archived = parseArchiveResult(data, templateId.toLowerCase())
+          if (!archived) return UNCONFIRMED
+          return { ok: true, data: archived }
+        } catch {
+          return UNCONFIRMED
+        }
+      })()
+      activeLifecycle = { key, promise }
+      try {
+        return await promise
+      } finally {
+        if (activeLifecycle?.promise === promise) activeLifecycle = null
+      }
+    },
+
+    async deleteDraft(templateId, versionId, expectedDraftRevision) {
+      if (!isUuid(templateId) || !isUuid(versionId) || !isUuid(expectedDraftRevision)) return INVALID
+      const key = `delete|${templateId.toLowerCase()}|${versionId.toLowerCase()}|${expectedDraftRevision.toLowerCase()}`
+      if (activeLifecycle !== null) {
+        if (activeLifecycle.key === key) {
+          return activeLifecycle.promise as Promise<VersionedTemplatesResult<VersionedTemplateDeleteDraftResult>>
+        }
+        return UNCONFIRMED
+      }
+      const promise = (async (): Promise<VersionedTemplatesResult<VersionedTemplateDeleteDraftResult>> => {
+        try {
+          const { data, error } = await client.rpc('checklist_template_v2_delete_draft', {
+            p_template_id: templateId,
+            p_version_id: versionId,
+            p_expected_draft_revision: expectedDraftRevision,
+          })
+          if (error) return lifecycleFailure(error.code)
+          const removed = parseDeleteDraftResult(data, templateId.toLowerCase(), versionId.toLowerCase())
+          if (!removed) return UNCONFIRMED
+          return { ok: true, data: removed }
+        } catch {
+          return UNCONFIRMED
+        }
+      })()
+      activeLifecycle = { key, promise }
+      try {
+        return await promise
+      } finally {
+        if (activeLifecycle?.promise === promise) activeLifecycle = null
       }
     },
   }

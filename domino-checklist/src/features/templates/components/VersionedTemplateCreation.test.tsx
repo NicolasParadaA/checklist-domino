@@ -98,11 +98,14 @@ function savedFrom(
 function fakeClient(overrides: Partial<VersionedTemplatesClient> = {}): VersionedTemplatesClient {
   return {
     list: vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] }),
+    listLifecycle: vi.fn<VersionedTemplatesClient['listLifecycle']>().mockResolvedValue({ ok: true, data: [] }),
     read: vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null }),
     saveDraft: vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input),
     })),
     publish: vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({ ok: false, reason: 'stale' }),
+    archive: vi.fn<VersionedTemplatesClient['archive']>().mockResolvedValue({ ok: false, reason: 'stale' }),
+    deleteDraft: vi.fn<VersionedTemplatesClient['deleteDraft']>().mockResolvedValue({ ok: false, reason: 'stale' }),
     ...overrides,
   }
 }
@@ -127,6 +130,20 @@ async function findCreationForm() {
 }
 
 describe('VersionedTemplateCreation', () => {
+  it('uses the legacy metadata list route and never lifecycle writes on creation', async () => {
+    const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
+    const listLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>()
+    const archive = vi.fn<VersionedTemplatesClient['archive']>()
+    const deleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>()
+    renderCreation(fakeClient({ list, listLifecycle, archive, deleteDraft }))
+
+    await findCreationForm()
+    expect(list).toHaveBeenCalledExactlyOnceWith()
+    expect(listLifecycle).not.toHaveBeenCalled()
+    expect(archive).not.toHaveBeenCalled()
+    expect(deleteDraft).not.toHaveBeenCalled()
+  })
+
   it('renders the semantic creation screen with numbered sections, summary and publication sidebar', async () => {
     const list = vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] })
     const user = setupUser()

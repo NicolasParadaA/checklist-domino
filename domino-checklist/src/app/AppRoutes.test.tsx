@@ -22,6 +22,7 @@ import type {
 } from '../features/inspections'
 import type {
   VersionedAnswerDefinition,
+  VersionedTemplateLifecycleMetadata,
   VersionedTemplateMetadata,
   VersionedTemplateVersion,
   VersionedTemplatesClient,
@@ -239,9 +240,14 @@ function createServices() {
   const versionedTemplatesList = vi.fn<VersionedTemplatesClient['list']>(
     async () => ({ ok: true, data: [] }),
   )
+  const versionedTemplatesListLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>(
+    async () => ({ ok: true, data: [] }),
+  )
   const versionedTemplatesRead = vi.fn<VersionedTemplatesClient['read']>()
   const versionedTemplatesSaveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
   const versionedTemplatesPublish = vi.fn<VersionedTemplatesClient['publish']>()
+  const versionedTemplatesArchive = vi.fn<VersionedTemplatesClient['archive']>()
+  const versionedTemplatesDeleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>()
   const versionedAssignmentsListPublished = vi.fn<VersionedAssignmentsClient['listPublished']>(
     async () => ({ ok: true, data: [] }),
   )
@@ -269,9 +275,12 @@ function createServices() {
     versionedAdministration: {
       templates: {
         list: versionedTemplatesList,
+        listLifecycle: versionedTemplatesListLifecycle,
         read: versionedTemplatesRead,
         saveDraft: versionedTemplatesSaveDraft,
         publish: versionedTemplatesPublish,
+        archive: versionedTemplatesArchive,
+        deleteDraft: versionedTemplatesDeleteDraft,
       },
       assignments: {
         listPublished: versionedAssignmentsListPublished,
@@ -290,9 +299,12 @@ function createServices() {
     versionedWorkerOpen,
     versionedWorkerSubmit,
     versionedTemplatesList,
+    versionedTemplatesListLifecycle,
     versionedTemplatesRead,
     versionedTemplatesSaveDraft,
     versionedTemplatesPublish,
+    versionedTemplatesArchive,
+    versionedTemplatesDeleteDraft,
     versionedAssignmentsListPublished,
     versionedAssignmentsListWorkers,
     versionedAssignmentsCreate,
@@ -515,9 +527,9 @@ describe('AppRoutes V2 composition', () => {
 
   it('wires administrator checklists exclusively to versioned publication clients', async () => {
     const fakes = createServices()
-    fakes.versionedTemplatesList.mockResolvedValue({
+    fakes.versionedTemplatesListLifecycle.mockResolvedValue({
       ok: true,
-      data: [versionedDraftMetadata],
+      data: [{ ...versionedDraftMetadata, archivedAt: null }],
     })
     fakes.versionedTemplatesRead.mockResolvedValue({
       ok: true,
@@ -533,7 +545,8 @@ describe('AppRoutes V2 composition', () => {
     expect(await screen.findByRole('heading', { name: 'Plantillas versionadas' }))
       .toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Editar borrador' })).toBeEnabled()
-    expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.versionedTemplatesListLifecycle).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
 
@@ -566,7 +579,8 @@ describe('AppRoutes V2 composition', () => {
     expect(await screen.findByRole('form', { name: 'Crear checklist' })).toBeInTheDocument()
     expect(screen.getByText('Nueva plantilla')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Volver a checklists' })).toHaveAttribute('href', '/checklists')
-    await waitFor(() => expect(fakes.versionedTemplatesList).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fakes.versionedTemplatesList).toHaveBeenCalledTimes(1))
+    expect(fakes.versionedTemplatesListLifecycle).toHaveBeenCalledTimes(1)
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
   })
 
@@ -599,6 +613,7 @@ describe('AppRoutes V2 composition', () => {
     expect(await screen.findByRole('region', { name: 'Resumen del checklist' })).toBeInTheDocument()
     expect(await screen.findByRole('region', { name: 'Publicación' })).toBeInTheDocument()
     expect(fakes.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(fakes.versionedTemplatesListLifecycle).not.toHaveBeenCalled()
 
     fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Montacargas nueva' } })
     fireEvent.change(
@@ -678,13 +693,14 @@ describe('AppRoutes V2 composition', () => {
 
   it('surfaces versioned administration failures in the panels', async () => {
     const templates = createServices()
-    templates.versionedTemplatesList.mockResolvedValue({ ok: false, reason: 'unsupported' })
+    templates.versionedTemplatesListLifecycle.mockResolvedValue({ ok: false, reason: 'unsupported' })
     const checklists = renderRoutes(templates.services, adminState, '/checklists')
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'La administración de plantillas versionadas no está disponible en este proyecto.',
     )
-    expect(templates.versionedTemplatesList).toHaveBeenCalledExactlyOnceWith()
+    expect(templates.versionedTemplatesListLifecycle).toHaveBeenCalledExactlyOnceWith()
+    expect(templates.versionedTemplatesList).not.toHaveBeenCalled()
     expect(templates.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
     expect(templates.versionedTemplatesPublish).not.toHaveBeenCalled()
     expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
@@ -729,6 +745,61 @@ describe('AppRoutes V2 composition', () => {
     expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
   })
 
+  it('wires administrator checklist archive and draft deletion to the lifecycle client', async () => {
+    const fakes = createServices()
+    const published: VersionedTemplateLifecycleMetadata = {
+      ...versionedDraftMetadata,
+      id: '45454545-4545-4454-8454-454545454545',
+      templateId: '56565656-5656-4565-8565-565656565656',
+      version: 1,
+      title: 'Checklist publicada',
+      publishedAt: versionedPublishedAt,
+      draftRevision: null,
+      archivedAt: null,
+    }
+    const draft: VersionedTemplateLifecycleMetadata = {
+      ...versionedDraftMetadata,
+      archivedAt: null,
+    }
+    fakes.versionedTemplatesListLifecycle.mockResolvedValue({ ok: true, data: [published, draft] })
+    fakes.versionedTemplatesArchive.mockResolvedValue({
+      ok: true,
+      data: { templateId: published.templateId, archivedAt: '2026-12-10T12:00:00Z' },
+    })
+    fakes.versionedTemplatesDeleteDraft.mockResolvedValue({
+      ok: true,
+      data: {
+        templateId: draft.templateId,
+        versionId: draft.id,
+        templateRemoved: false,
+      },
+    })
+    renderRoutes(fakes.services, adminState, '/checklists')
+    const user = userEvent.setup({ delay: null })
+
+    const publishedRegion = await screen.findByRole('region', { name: 'Checklist publicada' })
+    await user.click(within(publishedRegion).getByRole('button', { name: 'Archivar checklist' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Confirmar archivado',
+    }))
+    await waitFor(() => expect(fakes.versionedTemplatesArchive)
+      .toHaveBeenCalledExactlyOnceWith(published.templateId))
+
+    const draftRegion = screen.getByRole('region', { name: 'Montacargas configurable' })
+    await user.click(within(draftRegion).getByRole('button', { name: 'Eliminar borrador' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Confirmar eliminación',
+    }))
+    await waitFor(() => expect(fakes.versionedTemplatesDeleteDraft).toHaveBeenCalledExactlyOnceWith(
+      draft.templateId,
+      draft.id,
+      versionedTemplateRevisionId,
+    ))
+    expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+  })
+
   it('redirects workers away from administrator routes without admin calls', async () => {
     const fakes = createServices()
     const checklists = renderRoutes(fakes.services, workerState, '/checklists')
@@ -736,9 +807,12 @@ describe('AppRoutes V2 composition', () => {
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
     await waitFor(() => expect(fakes.versionedWorkerListPending).toHaveBeenCalledTimes(1))
     expect(fakes.versionedTemplatesList).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesListLifecycle).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesRead).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesSaveDraft).not.toHaveBeenCalled()
     expect(fakes.versionedTemplatesPublish).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesArchive).not.toHaveBeenCalled()
+    expect(fakes.versionedTemplatesDeleteDraft).not.toHaveBeenCalled()
     expect(fakes.versionedAssignmentsListPublished).not.toHaveBeenCalled()
     expect(fakes.versionedAssignmentsListWorkers).not.toHaveBeenCalled()
     expect(fakes.versionedAssignmentsCreate).not.toHaveBeenCalled()

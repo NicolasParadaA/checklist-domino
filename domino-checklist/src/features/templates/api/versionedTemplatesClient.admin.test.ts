@@ -231,6 +231,7 @@ describe('versioned templates admin list client', () => {
       ['malformed version id', [listRow({ id: 'not-a-uuid' })]],
       ['malformed template id', [listRow({ template_id: 'not-a-uuid' })]],
       ['duplicate version id', [v2DraftRow(), v2DraftRow()]],
+      ['lifecycle field leak', [listRow({ archived_at: publishedAt })]],
       ['object response', listRow()],
       ['null response', null],
       ['string response', '[]'],
@@ -371,5 +372,346 @@ describe('versioned templates publish client', () => {
     await expect(next.client.publish(templateId, versionId, draftRevision))
       .resolves.toEqual({ ok: true, data: expectedPublished })
     expect(next.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+function lifecycleRow(overrides: Record<string, unknown> = {}) {
+  return { ...listRow(), archived_at: null, ...overrides }
+}
+
+const archivedAt = '2026-12-10T12:00:00.123456+00:00'
+
+describe('versioned templates lifecycle list client', () => {
+  it('lists lifecycle metadata with archivedAt from the dedicated RPC only', async () => {
+    const rows = [
+      lifecycleRow({
+        ...v1DraftRow({ id: otherVersionId, template_id: otherTemplateId }),
+        archived_at: archivedAt,
+      }),
+      lifecycleRow({ id: versionId, template_id: templateId, title: 'Publicada v2' }),
+      lifecycleRow({
+        ...v2DraftRow({ id: thirdVersionId, template_id: thirdTemplateId, version: 2, title: 'Borrador v2' }),
+      }),
+      lifecycleRow({
+        ...v1PublishedRow({ id: fourthVersionId, template_id: fourthTemplateId, title: 'Publicada v1' }),
+        archived_at: archivedAt,
+      }),
+    ]
+    const { client, fetch } = setup(rows)
+    await expect(client.listLifecycle()).resolves.toEqual({
+      ok: true,
+      data: [
+        {
+          id: otherVersionId,
+          templateId: otherTemplateId,
+          version: 1,
+          title: 'Legado',
+          area: 'premises',
+          publishedAt: null,
+          answerSchema: 1,
+          draftRevision: null,
+          archivedAt,
+        },
+        {
+          id: versionId,
+          templateId,
+          version: 3,
+          title: 'Publicada v2',
+          area: 'vehicles',
+          publishedAt: publishedAt,
+          answerSchema: 2,
+          draftRevision: null,
+          archivedAt: null,
+        },
+        {
+          id: thirdVersionId,
+          templateId: thirdTemplateId,
+          version: 2,
+          title: 'Borrador v2',
+          area: 'vehicles',
+          publishedAt: null,
+          answerSchema: 2,
+          draftRevision,
+          archivedAt: null,
+        },
+        {
+          id: fourthVersionId,
+          templateId: fourthTemplateId,
+          version: 1,
+          title: 'Publicada v1',
+          area: 'premises',
+          publishedAt: publishedAt,
+          answerSchema: 1,
+          draftRevision: null,
+          archivedAt,
+        },
+      ],
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, request] = fetch.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/rest/v1/rpc/checklist_template_v2_lifecycle_list')
+    expect(request?.method).toBe('POST')
+    expect(new Headers(request?.headers).get('Accept')).not.toBe('application/vnd.pgrst.object+json')
+  })
+
+  it('normalizes UUIDs and accepts an empty lifecycle list', async () => {
+    const upper = setup([lifecycleRow({
+      id: versionId.toUpperCase(), template_id: templateId.toUpperCase(),
+      published_at: null, draft_revision: draftRevision.toUpperCase(), archived_at: archivedAt,
+    })])
+    await expect(upper.client.listLifecycle()).resolves.toEqual({
+      ok: true,
+      data: [{ ...expectedMetadata, publishedAt: null, draftRevision, archivedAt }],
+    })
+    await expect(setup([]).client.listLifecycle()).resolves.toEqual({ ok: true, data: [] })
+  })
+
+  it('strictly rejects malformed lifecycle metadata without a fallback or retry', async () => {
+    const missingArchived: Record<string, unknown> = lifecycleRow()
+    delete missingArchived.archived_at
+    const cases: Array<[string, unknown]> = [
+      ['missing archived_at', [missingArchived]],
+      ['invalid archived_at instant', [lifecycleRow({ archived_at: '2026-12-10' })]],
+      ['numeric archived_at', [lifecycleRow({ archived_at: 123 })]],
+      ['extra answer model', [lifecycleRow({ answer_model: definition })]],
+      ['missing draft revision', [lifecycleRow({ ...v2DraftRow(), draft_revision: undefined })]],
+      ['schema 1 with revision', [lifecycleRow({ ...v1DraftRow(), draft_revision: draftRevision })]],
+      ['schema 2 published with revision', [lifecycleRow({ draft_revision: draftRevision })]],
+      ['duplicate version id', [lifecycleRow(), lifecycleRow()]],
+      ['object response', lifecycleRow()],
+      ['null response', null],
+      ['string response', '[]'],
+    ]
+    for (const [name, row] of cases) {
+      const { client, fetch } = setup(row)
+      await expect(client.listLifecycle(), name).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+      expect(fetch, name).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, name).toBe('/rest/v1/rpc/checklist_template_v2_lifecycle_list')
+    }
+  })
+
+  it('maps lifecycle list failures truthfully without calling the old list or retrying', async () => {
+    const lanes = [
+      ['42501', 'unauthorized'],
+      ['40001', 'stale'],
+      ['P0002', 'missing'],
+      ['22023', 'invalid'],
+      ['55000', 'unsupported'],
+      ['PGRST202', 'unsupported'],
+      ['XX000', 'unconfirmed'],
+    ] as const
+    for (const [code, reason] of lanes) {
+      const { client, fetch } = setup({ code, message: 'failed' }, 400)
+      await expect(client.listLifecycle(), code).resolves.toEqual({ ok: false, reason })
+      expect(fetch, code).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, code).toBe('/rest/v1/rpc/checklist_template_v2_lifecycle_list')
+    }
+    const lost = setup(null, 200, true)
+    await expect(lost.client.listLifecycle()).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+    expect(lost.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('versioned templates archive client', () => {
+  it('archives with exact template input and parses the exact matching result', async () => {
+    const { client, fetch } = setup({
+      template_id: templateId.toUpperCase(), archived_at: archivedAt,
+    })
+    await expect(client.archive(templateId)).resolves.toEqual({
+      ok: true, data: { templateId, archivedAt },
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    const [url, request] = fetch.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/rest/v1/rpc/checklist_template_archive')
+    expect(request?.method).toBe('POST')
+    expect(new Headers(request?.headers).get('Accept')).not.toBe('application/vnd.pgrst.object+json')
+    expect(JSON.parse(String(request?.body))).toEqual({ p_template_id: templateId })
+  })
+
+  it('rejects malformed archive inputs before any write', async () => {
+    for (const input of ['nope', '', null, 123]) {
+      const { client, fetch } = setup({ template_id: templateId, archived_at: archivedAt })
+      await expect(client.archive(input as unknown as string)).resolves.toEqual({ ok: false, reason: 'invalid' })
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects malformed, foreign or null archive results without retrying', async () => {
+    const cases: Array<[string, unknown]> = [
+      ['mismatched template', { template_id: otherTemplateId, archived_at: archivedAt }],
+      ['missing archived_at', { template_id: templateId }],
+      ['extra key', { template_id: templateId, archived_at: archivedAt, template_removed: false }],
+      ['null archived_at', { template_id: templateId, archived_at: null }],
+      ['invalid archived_at', { template_id: templateId, archived_at: '2026-12-10' }],
+      ['array result', [{ template_id: templateId, archived_at: archivedAt }]],
+      ['string result', 'archived'],
+    ]
+    for (const [name, body] of cases) {
+      const { client, fetch } = setup(body)
+      await expect(client.archive(templateId), name).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+      expect(fetch, name).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, name).toBe('/rest/v1/rpc/checklist_template_archive')
+    }
+  })
+
+  it('maps archive failures and losses truthfully without fallback or retry', async () => {
+    const lanes = [
+      ['42501', 'unauthorized'],
+      ['40001', 'stale'],
+      ['P0002', 'stale'],
+      ['22023', 'invalid'],
+      ['55000', 'unsupported'],
+      ['PGRST202', 'unsupported'],
+      ['XX000', 'unconfirmed'],
+    ] as const
+    for (const [code, reason] of lanes) {
+      const { client, fetch } = setup({ code, message: 'failed' }, 400)
+      await expect(client.archive(templateId), code).resolves.toEqual({ ok: false, reason })
+      expect(fetch, code).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, code).toBe('/rest/v1/rpc/checklist_template_archive')
+    }
+    const lost = setup(null, 200, true)
+    await expect(lost.client.archive(templateId)).resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+    expect(lost.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('versioned templates delete draft client', () => {
+  it('deletes with exact template, version and captured revision and parses both outcomes', async () => {
+    for (const templateRemoved of [false, true]) {
+      const { client, fetch } = setup({
+        template_id: templateId.toUpperCase(),
+        version_id: versionId.toUpperCase(),
+        template_removed: templateRemoved,
+      })
+      await expect(client.deleteDraft(templateId, versionId, draftRevision)).resolves.toEqual({
+        ok: true, data: { templateId, versionId, templateRemoved },
+      })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const [url, request] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname).toBe('/rest/v1/rpc/checklist_template_v2_delete_draft')
+      expect(request?.method).toBe('POST')
+      expect(new Headers(request?.headers).get('Accept')).not.toBe('application/vnd.pgrst.object+json')
+      expect(JSON.parse(String(request?.body))).toEqual({
+        p_template_id: templateId,
+        p_version_id: versionId,
+        p_expected_draft_revision: draftRevision,
+      })
+    }
+  })
+
+  it('rejects malformed delete inputs before any write', async () => {
+    const cases: Array<[string, unknown, unknown, unknown]> = [
+      ['invalid template', 'nope', versionId, draftRevision],
+      ['invalid version', templateId, 'nope', draftRevision],
+      ['invalid revision', templateId, versionId, 'nope'],
+      ['empty template', '', versionId, draftRevision],
+      ['empty version', templateId, '', draftRevision],
+      ['null revision', templateId, versionId, null],
+    ]
+    for (const [name, t, v, r] of cases) {
+      const { client, fetch } = setup({ template_id: templateId, version_id: versionId, template_removed: false })
+      await expect(
+        client.deleteDraft(t as string, v as string, r as string), name,
+      ).resolves.toEqual({ ok: false, reason: 'invalid' })
+      expect(fetch, name).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rejects malformed, foreign or non-boolean delete results without retrying', async () => {
+    const base = { template_id: templateId, version_id: versionId, template_removed: false }
+    const cases: Array<[string, unknown]> = [
+      ['mismatched template', { ...base, template_id: otherTemplateId }],
+      ['mismatched version', { ...base, version_id: otherVersionId }],
+      ['missing template_removed', { template_id: templateId, version_id: versionId }],
+      ['extra key', { ...base, archived_at: archivedAt }],
+      ['string boolean', { ...base, template_removed: 'false' }],
+      ['numeric boolean', { ...base, template_removed: 0 }],
+      ['null boolean', { ...base, template_removed: null }],
+      ['array result', [base]],
+      ['string result', 'deleted'],
+    ]
+    for (const [name, body] of cases) {
+      const { client, fetch } = setup(body)
+      await expect(client.deleteDraft(templateId, versionId, draftRevision), name)
+        .resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+      expect(fetch, name).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, name).toBe('/rest/v1/rpc/checklist_template_v2_delete_draft')
+    }
+  })
+
+  it('maps delete failures truthfully, including referenced drafts and fresh-list codes', async () => {
+    const lanes = [
+      ['42501', 'unauthorized'],
+      ['40001', 'stale'],
+      ['P0002', 'stale'],
+      ['23503', 'referenced'],
+      ['22023', 'invalid'],
+      ['55000', 'unsupported'],
+      ['PGRST202', 'unsupported'],
+      ['XX000', 'unconfirmed'],
+    ] as const
+    for (const [code, reason] of lanes) {
+      const { client, fetch } = setup({ code, message: 'failed' }, 400)
+      await expect(client.deleteDraft(templateId, versionId, draftRevision), code)
+        .resolves.toEqual({ ok: false, reason })
+      expect(fetch, code).toHaveBeenCalledTimes(1)
+      const [url] = fetch.mock.calls[0]
+      expect(new URL(String(url)).pathname, code).toBe('/rest/v1/rpc/checklist_template_v2_delete_draft')
+    }
+    const lost = setup(null, 200, true)
+    await expect(lost.client.deleteDraft(templateId, versionId, draftRevision))
+      .resolves.toEqual({ ok: false, reason: 'unconfirmed' })
+    expect(lost.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('coalesces identical in-flight lifecycle writes and blocks a different overlapping write', async () => {
+    let finish: (response: Response) => void = () => {}
+    const fetch = vi.fn<typeof globalThis.fetch>(() => new Promise((resolve) => { finish = resolve }))
+    const sdk = createClient('https://templates.example.test', 'fake-key', {
+      global: { fetch },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    })
+    const client = createVersionedTemplatesClient(sdk)
+    const first = client.deleteDraft(templateId, versionId, draftRevision)
+    const same = client.deleteDraft(templateId, versionId, draftRevision)
+    const archive = await client.archive(otherTemplateId)
+    expect(archive).toEqual({ ok: false, reason: 'unconfirmed' })
+    const differentDelete = await client.deleteDraft(templateId, otherVersionId, draftRevision)
+    expect(differentDelete).toEqual({ ok: false, reason: 'unconfirmed' })
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    finish(new Response(JSON.stringify({
+      template_id: templateId, version_id: versionId, template_removed: false,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    await expect(first).resolves.toEqual({
+      ok: true, data: { templateId, versionId, templateRemoved: false },
+    })
+    await expect(same).resolves.toEqual({
+      ok: true, data: { templateId, versionId, templateRemoved: false },
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    const archiveFetch = vi.fn<typeof globalThis.fetch>(() => new Promise((resolve) => { finish = resolve }))
+    const archiveSdk = createClient('https://templates.example.test', 'fake-key', {
+      global: { fetch: archiveFetch },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    })
+    const archiveClient = createVersionedTemplatesClient(archiveSdk)
+    const archiveFirst = archiveClient.archive(templateId)
+    const archiveSame = archiveClient.archive(templateId)
+    const deleteDuringArchive = await archiveClient.deleteDraft(templateId, versionId, draftRevision)
+    expect(deleteDuringArchive).toEqual({ ok: false, reason: 'unconfirmed' })
+    await vi.waitFor(() => expect(archiveFetch).toHaveBeenCalledTimes(1))
+    finish(new Response(JSON.stringify({ template_id: templateId, archived_at: archivedAt }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    }))
+    await expect(archiveFirst).resolves.toEqual({ ok: true, data: { templateId, archivedAt } })
+    await expect(archiveSame).resolves.toEqual({ ok: true, data: { templateId, archivedAt } })
+    expect(archiveFetch).toHaveBeenCalledTimes(1)
   })
 })

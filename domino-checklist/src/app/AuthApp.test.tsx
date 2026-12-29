@@ -112,9 +112,14 @@ function createServices(auth: FakeAuthClient = createFakeAuthClient()) {
   const templatesList = vi.fn<VersionedTemplatesClient['list']>(
     async () => ({ ok: true, data: [] }),
   )
+  const templatesListLifecycle = vi.fn<VersionedTemplatesClient['listLifecycle']>(
+    async () => ({ ok: true, data: [] }),
+  )
   const templatesRead = vi.fn<VersionedTemplatesClient['read']>()
   const templatesSaveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
   const templatesPublish = vi.fn<VersionedTemplatesClient['publish']>()
+  const templatesArchive = vi.fn<VersionedTemplatesClient['archive']>()
+  const templatesDeleteDraft = vi.fn<VersionedTemplatesClient['deleteDraft']>()
   const assignmentsListPublished = vi.fn<VersionedAssignmentsClient['listPublished']>(
     async () => ({ ok: true, data: [] }),
   )
@@ -142,9 +147,12 @@ function createServices(auth: FakeAuthClient = createFakeAuthClient()) {
     versionedAdministration: {
       templates: {
         list: templatesList,
+        listLifecycle: templatesListLifecycle,
         read: templatesRead,
         saveDraft: templatesSaveDraft,
         publish: templatesPublish,
+        archive: templatesArchive,
+        deleteDraft: templatesDeleteDraft,
       },
       assignments: {
         listPublished: assignmentsListPublished,
@@ -164,9 +172,12 @@ function createServices(auth: FakeAuthClient = createFakeAuthClient()) {
     historyList,
     historyRead,
     templatesList,
+    templatesListLifecycle,
     templatesRead,
     templatesSaveDraft,
     templatesPublish,
+    templatesArchive,
+    templatesDeleteDraft,
     assignmentsListPublished,
     assignmentsListWorkers,
     assignmentsCreate,
@@ -317,7 +328,8 @@ describe('AuthApp sign-in and role view', () => {
     expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
-    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesListLifecycle).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesList).not.toHaveBeenCalled()
   })
 
   it('shows the Administrador role only after the own profile resolves', async () => {
@@ -391,6 +403,7 @@ describe('AuthApp section routes', () => {
     expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
     expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.templatesListLifecycle).not.toHaveBeenCalled()
     expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
     expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({})
 
@@ -400,7 +413,8 @@ describe('AuthApp section routes', () => {
     expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
-    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesListLifecycle).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesList).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('link', { name: 'Asignaciones' }))
     expect(await screen.findByRole('heading', { name: 'Asignar checklist versionada' })).toBeInTheDocument()
@@ -607,7 +621,8 @@ describe('AuthApp session lifecycle', () => {
     expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
-    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesListLifecycle).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesList).not.toHaveBeenCalled()
     expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
     expect(fakes.historyList).not.toHaveBeenCalled()
     expect(fakes.workerListPending).toHaveBeenCalledTimes(1)

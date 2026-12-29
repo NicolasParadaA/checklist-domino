@@ -100,10 +100,13 @@ function fakeClient(overrides: Partial<VersionedTemplatesClient> = {}): Versione
   return {
     read: vi.fn<VersionedTemplatesClient['read']>().mockResolvedValue({ ok: true, data: null }),
     list: vi.fn<VersionedTemplatesClient['list']>().mockResolvedValue({ ok: true, data: [] }),
+    listLifecycle: vi.fn<VersionedTemplatesClient['listLifecycle']>().mockResolvedValue({ ok: true, data: [] }),
     saveDraft: vi.fn<VersionedTemplatesClient['saveDraft']>().mockImplementation(async (input) => ({
       ok: true as const, data: savedFrom(input),
     })),
     publish: vi.fn<VersionedTemplatesClient['publish']>().mockResolvedValue({ ok: false, reason: 'unsupported' }),
+    archive: vi.fn<VersionedTemplatesClient['archive']>().mockResolvedValue({ ok: false, reason: 'unsupported' }),
+    deleteDraft: vi.fn<VersionedTemplatesClient['deleteDraft']>().mockResolvedValue({ ok: false, reason: 'unsupported' }),
     ...overrides,
   }
 }
