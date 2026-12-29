@@ -41,7 +41,7 @@ export function VersionedAnswerOptionsEditor({
 }: VersionedAnswerOptionsEditorProps) {
   return (
     <fieldset className={embedded
-      ? 'flex min-w-0 flex-col gap-3'
+      ? 'm-0 flex min-w-0 flex-col gap-3 border-0 p-0'
       : 'flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 bg-white p-3 sm:p-4'}>
       <legend className={embedded
         ? 'sr-only'

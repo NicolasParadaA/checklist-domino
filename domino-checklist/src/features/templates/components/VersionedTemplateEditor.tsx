@@ -337,7 +337,7 @@ export function VersionedTemplateEditor(props: VersionedTemplateEditorProps) {
 
   const auditFields = (
     <fieldset className={creation
-      ? 'flex min-w-0 flex-col gap-3'
+      ? 'm-0 flex min-w-0 flex-col gap-3 border-0 p-0'
       : 'flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-slate-200 p-3 sm:p-4'}>
       <legend className={creation
         ? 'sr-only'

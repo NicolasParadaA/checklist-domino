@@ -154,9 +154,9 @@ describe('VersionedTemplateCreation', () => {
 
     expect(within(form).getByLabelText('Título')).toBeInTheDocument()
     expect(within(form).getByLabelText('Área')).toBeInTheDocument()
-    expect(within(form).getByRole('group', { name: 'Respuestas predeterminadas' })).toBeInTheDocument()
+    expect(within(form).getByRole('group', { name: 'Respuestas predeterminadas' })).toHaveClass('border-0', 'p-0')
     expect(within(form).getByRole('group', { name: 'Pregunta 1' })).toBeInTheDocument()
-    expect(within(form).getByRole('group', { name: 'Auditoría' })).toBeInTheDocument()
+    expect(within(form).getByRole('group', { name: 'Auditoría' })).toHaveClass('border-0', 'p-0')
     expect(within(form).getByLabelText('Activar auditoría')).toBeInTheDocument()
     expect(within(form).getByLabelText('Umbral de aprobación (%)')).toBeInTheDocument()
 
