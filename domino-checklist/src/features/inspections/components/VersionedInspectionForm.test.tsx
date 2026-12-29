@@ -85,6 +85,21 @@ it('presents only the opened ordered questions and effective labels with exact o
   expect(screen.queryByText(/puntaje|porcentaje|auditoría|puntúa|aprobación/i)).not.toBeInTheDocument()
 })
 
+it('keeps long question text, answer options and observation inside the same bordered card', () => {
+  const prompt = '¿El área de despacho está limpia, señalizada y completamente libre de obstáculos?'
+  renderForm([{ ...questions[0], prompt }, questions[1]])
+
+  const group = answerGroup(prompt)
+  const fieldset = group.closest('fieldset')!
+  const card = fieldset.parentElement
+  expect(card).toHaveClass('rounded-xl', 'border', 'p-4')
+  expect(fieldset).toHaveClass('border-0', 'p-0')
+  expect(fieldset).toHaveAccessibleName(prompt)
+  expect(within(fieldset).getByText(prompt)).toHaveClass('wrap-anywhere')
+  expect(fieldset).toContainElement(observationOf(prompt))
+  expect(fieldset).not.toContainElement(observationOf('Señalización'))
+})
+
 it('keeps one exclusive choice per question and submits validated answers in pinned order', async () => {
   const { onSubmit, user } = renderForm()
 

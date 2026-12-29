@@ -87,55 +87,57 @@ export function InspectionForm({
         const observationErrorId = `${legendId}-observation-error`
         const observationRequired = draft.result === 'no_conforme'
         return (
-          <fieldset key={`item:${index}`} className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <legend id={legendId} className="max-w-full px-1 text-base font-semibold text-slate-900 wrap-anywhere">{item}</legend>
-            <div
-              role="radiogroup"
-              aria-labelledby={legendId}
-              aria-required="true"
-              aria-describedby={answerError ? answerErrorId : undefined}
-              className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2"
-            >
-              {(Object.keys(RESULT_LABELS) as InspectionAnswerResult[]).map((result) => (
-                <label
-                  key={result}
-                  className={`flex min-h-11 items-center gap-3 rounded-lg border border-solid px-3 py-2 text-sm font-medium ${
-                    draft.result !== result ? 'border-slate-300 bg-white text-slate-800' : result === 'conforme'
-                      ? 'border-green-700 bg-green-50 text-green-950' : 'border-red-700 bg-red-50 text-red-950'
-                  } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
-                >
-                  <input
-                    type="radio"
-                    name={`${baseId}-answer-${index}`}
-                    value={result}
-                    checked={draft.result === result}
-                    disabled={disabled}
-                    onChange={() => change(index, { result })}
-                    className={`size-4 shrink-0 scroll-mb-24 focus-visible:outline-2 focus-visible:outline-offset-2 sm:scroll-mb-0 ${result === 'conforme' ? 'accent-green-700' : 'accent-red-700'}`}
-                  />
-                  {RESULT_LABELS[result]}
-                </label>
-              ))}
-            </div>
-            {answerError ? <p id={answerErrorId} aria-live="polite" className="mt-2 text-sm text-red-700">{answerError}</p> : null}
-            <div className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-800">
-              <label className="min-w-0 wrap-anywhere" htmlFor={observationId}>Observación de {item.trim()}</label>
-              {observationRequired ? <span>(obligatoria)</span> : null}
-            </div>
-            <textarea
-              id={observationId}
-              className="mt-1 min-h-20 w-full resize-y scroll-mb-24 rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:bg-slate-100 sm:scroll-mb-0"
-              rows={2}
-              disabled={disabled}
-              value={draft.observation}
-              required={observationRequired}
-              aria-required={observationRequired}
-              aria-invalid={Boolean(observationError)}
-              aria-describedby={observationError ? observationErrorId : undefined}
-              onChange={(event) => change(index, { observation: event.target.value })}
-            />
-            {observationError ? <p id={observationErrorId} aria-live="polite" className="mt-1 text-sm text-red-700">{observationError}</p> : null}
-          </fieldset>
+          <div key={`item:${index}`} className="min-w-0 rounded-xl border border-solid border-slate-200 bg-white p-4 shadow-sm">
+            <fieldset className="m-0 min-w-0 border-0 p-0">
+              <legend id={legendId} className="max-w-full p-0 text-base font-semibold text-slate-900 wrap-anywhere">{item}</legend>
+              <div
+                role="radiogroup"
+                aria-labelledby={legendId}
+                aria-required="true"
+                aria-describedby={answerError ? answerErrorId : undefined}
+                className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2"
+              >
+                {(Object.keys(RESULT_LABELS) as InspectionAnswerResult[]).map((result) => (
+                  <label
+                    key={result}
+                    className={`flex min-h-11 items-center gap-3 rounded-lg border border-solid px-3 py-2 text-sm font-medium ${
+                      draft.result !== result ? 'border-slate-300 bg-white text-slate-800' : result === 'conforme'
+                        ? 'border-green-700 bg-green-50 text-green-950' : 'border-red-700 bg-red-50 text-red-950'
+                    } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+                  >
+                    <input
+                      type="radio"
+                      name={`${baseId}-answer-${index}`}
+                      value={result}
+                      checked={draft.result === result}
+                      disabled={disabled}
+                      onChange={() => change(index, { result })}
+                      className={`size-4 shrink-0 scroll-mb-24 focus-visible:outline-2 focus-visible:outline-offset-2 sm:scroll-mb-0 ${result === 'conforme' ? 'accent-green-700' : 'accent-red-700'}`}
+                    />
+                    {RESULT_LABELS[result]}
+                  </label>
+                ))}
+              </div>
+              {answerError ? <p id={answerErrorId} aria-live="polite" className="mt-2 text-sm text-red-700">{answerError}</p> : null}
+              <div className="mt-4 flex items-center gap-2 text-sm font-medium text-slate-800">
+                <label className="min-w-0 wrap-anywhere" htmlFor={observationId}>Observación de {item.trim()}</label>
+                {observationRequired ? <span>(obligatoria)</span> : null}
+              </div>
+              <textarea
+                id={observationId}
+                className="mt-1 min-h-20 w-full resize-y scroll-mb-24 rounded-lg border border-slate-300 px-3 py-2 text-base text-slate-950 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:bg-slate-100 sm:scroll-mb-0"
+                rows={2}
+                disabled={disabled}
+                value={draft.observation}
+                required={observationRequired}
+                aria-required={observationRequired}
+                aria-invalid={Boolean(observationError)}
+                aria-describedby={observationError ? observationErrorId : undefined}
+                onChange={(event) => change(index, { observation: event.target.value })}
+              />
+              {observationError ? <p id={observationErrorId} aria-live="polite" className="mt-1 text-sm text-red-700">{observationError}</p> : null}
+            </fieldset>
+          </div>
         )
       })}
       <section aria-label="Funciones pendientes (mockup inactivo)" className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-700">

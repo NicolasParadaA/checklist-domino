@@ -73,6 +73,19 @@ it('asks for one named required answer per item, in pinned order, with no defaul
   expect(observationOf('Señalización')).toBeInTheDocument()
 })
 
+it('keeps the item prompt, answers and observation inside the same bordered card', () => {
+  renderForm()
+
+  const group = answerGroup('Extintor')
+  const fieldset = group.closest('fieldset')!
+  const card = fieldset.parentElement
+  expect(card).toHaveClass('rounded-xl', 'border', 'p-4')
+  expect(fieldset).toHaveClass('border-0', 'p-0')
+  expect(fieldset).toHaveAccessibleName('Extintor')
+  expect(fieldset).toContainElement(observationOf('Extintor'))
+  expect(fieldset).not.toContainElement(observationOf('Señalización'))
+})
+
 it('reports an unanswered item inline, attached to its own group, and sends nothing', async () => {
   const { onSubmit, user } = renderForm()
 
