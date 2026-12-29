@@ -8,15 +8,10 @@ import type { ConnectedSectionId } from './shell/connectedSections'
 
 const SIGN_OUT_ERROR = 'No se pudo cerrar sesión. Inténtalo de nuevo.'
 
-function navigationSections(role: AppRole, services: AppServices): readonly ConnectedSectionId[] {
-  if (role === 'admin') {
-    return [
-      ...(services.templates ? ['checklists' as const] : []),
-      ...(services.assignments ? ['asignaciones' as const] : []),
-      ...(services.inspectionHistory ? ['inspecciones' as const] : []),
-    ]
-  }
-  return services.assignments ? ['bandeja'] : []
+function navigationSections(role: AppRole): readonly ConnectedSectionId[] {
+  return role === 'admin'
+    ? ['checklists', 'asignaciones', 'inspecciones']
+    : ['bandeja']
 }
 
 export function ActiveSession({ state, services, signOut }: {
@@ -45,7 +40,7 @@ export function ActiveSession({ state, services, signOut }: {
   if (state.status !== 'authenticated') return <AppShell>{session}</AppShell>
 
   return (
-    <ConnectedShell role={state.role} sections={navigationSections(state.role, services)} session={session}>
+    <ConnectedShell role={state.role} sections={navigationSections(state.role)} session={session}>
       <AppRoutes state={state} services={services} />
     </ConnectedShell>
   )

@@ -2,25 +2,30 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import type { VersionedAssignmentsClient } from '../features/assignments'
+import { SIGN_IN_ERROR_INVALID_CREDENTIALS, type SignOutResult } from '../features/auth'
 import type {
-  InspectionHistoryAttempt,
-  InspectionHistoryClient,
-  InspectionHistoryDetailClient,
-  InspectionHistoryResult,
   InspectionsClient,
+  VersionedInspectionHistoryAttemptV1,
+  VersionedInspectionHistoryClient,
+  VersionedInspectionHistoryDetailClient,
+  VersionedInspectionHistoryDetailResult,
+  VersionedInspectionHistoryResult,
+  VersionedInspectionsClient,
+  VersionedPendingAssignment,
 } from '../features/inspections'
+import type { VersionedTemplatesClient } from '../features/templates'
 import type { SupabaseConfigResult } from '../shared/config/supabaseConfig'
 import { createFakeAuthClient, type FakeAuthClient } from '../test/fakeAuthClient'
 import { AuthApp } from './AuthApp'
-import { SIGN_IN_ERROR_INVALID_CREDENTIALS, type SignOutResult } from '../features/auth'
 import type { AppServices } from './services/appServices'
 
-const createDeployedAppServicesMock = vi.hoisted(() => vi.fn())
+const createAppServicesMock = vi.hoisted(() => vi.fn())
 vi.mock('./services/appServices', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./services/appServices')>()
   return {
     ...actual,
-    createDeployedAppServices: createDeployedAppServicesMock,
+    createAppServices: createAppServicesMock,
   }
 })
 
@@ -32,29 +37,154 @@ const configured: SupabaseConfigResult = {
   },
 }
 
-type TestServices = {
-  auth?: FakeAuthClient
-  templates?: AppServices['templates']
-  assignments?: Partial<NonNullable<AppServices['assignments']>>
-  inspections?: Partial<NonNullable<AppServices['inspections']>>
-  inspectionHistory?: AppServices['inspectionHistory']
+const workerId = '44444444-4444-4444-8444-444444444444'
+const assignmentId = '99999999-9999-4999-8999-999999999999'
+const attemptId = '11111111-1111-4111-8111-111111111111'
+const templateVersionId = '22222222-2222-4222-8222-222222222222'
+const secondAssignmentId = '33333333-3333-4333-8333-333333333333'
+
+const historyAttempt: VersionedInspectionHistoryAttemptV1 = {
+  workerId,
+  assignmentId,
+  attemptId,
+  attemptNo: 1,
+  templateVersionId,
+  title: 'Montacargas',
+  area: 'vehicles',
+  version: 3,
+  items: ['Baliza', 'Freno'],
+  answers: [
+    { result: 'conforme', observation: null },
+    { result: 'no_conforme', observation: 'Ajustar freno' },
+  ],
+  status: 'submitted',
+  submittedAt: '2026-01-10T15:00:00Z',
+  answerSchema: 1,
+  auditResult: null,
+}
+
+const workerPendingRow: VersionedPendingAssignment = {
+  id: assignmentId,
+  title: 'Montacargas',
+  area: 'vehicles',
+  version: 2,
+  dueOn: '2026-12-12',
+  answerSchema: 1,
+}
+
+// Extreme fixed past date keeps the Vencida assertion independent of the wall clock.
+const overdueWorkerRow: VersionedPendingAssignment = {
+  ...workerPendingRow,
+  dueOn: '0001-01-01',
+}
+
+const secondWorkerRow: VersionedPendingAssignment = {
+  id: secondAssignmentId,
+  title: 'Bodega',
+  area: 'premises',
+  version: 1,
+  dueOn: '2026-12-13',
+  answerSchema: 2,
+}
+
+function createServices(auth: FakeAuthClient = createFakeAuthClient()) {
+  const inspectionsOpen = vi.fn<InspectionsClient['open']>(
+    async () => ({ ok: false, reason: 'stale' }),
+  )
+  const inspectionsSubmit = vi.fn<InspectionsClient['submit']>(
+    async () => ({ ok: false, reason: 'unconfirmed' }),
+  )
+  const workerListPending = vi.fn<VersionedInspectionsClient['listPending']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const workerOpen = vi.fn<VersionedInspectionsClient['open']>(
+    async () => ({ ok: false, reason: 'stale' }),
+  )
+  const workerSubmit = vi.fn<VersionedInspectionsClient['submit']>(
+    async () => ({ ok: false, reason: 'unconfirmed' }),
+  )
+  const historyList = vi.fn<VersionedInspectionHistoryClient['list']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const historyRead = vi.fn<VersionedInspectionHistoryDetailClient['read']>(
+    async () => ({ ok: false, reason: 'missing' }),
+  )
+  const templatesList = vi.fn<VersionedTemplatesClient['list']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const templatesRead = vi.fn<VersionedTemplatesClient['read']>()
+  const templatesSaveDraft = vi.fn<VersionedTemplatesClient['saveDraft']>()
+  const templatesPublish = vi.fn<VersionedTemplatesClient['publish']>()
+  const assignmentsListPublished = vi.fn<VersionedAssignmentsClient['listPublished']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const assignmentsListWorkers = vi.fn<VersionedAssignmentsClient['listWorkers']>(
+    async () => ({ ok: true, data: [] }),
+  )
+  const assignmentsCreate = vi.fn<VersionedAssignmentsClient['create']>()
+  const services: AppServices = {
+    auth,
+    inspections: {
+      open: inspectionsOpen,
+      submit: inspectionsSubmit,
+    },
+    versionedInspections: {
+      worker: {
+        listPending: workerListPending,
+        open: workerOpen,
+        submit: workerSubmit,
+      },
+      history: {
+        list: historyList,
+        read: historyRead,
+      },
+    },
+    versionedAdministration: {
+      templates: {
+        list: templatesList,
+        read: templatesRead,
+        saveDraft: templatesSaveDraft,
+        publish: templatesPublish,
+      },
+      assignments: {
+        listPublished: assignmentsListPublished,
+        listWorkers: assignmentsListWorkers,
+        create: assignmentsCreate,
+      },
+    },
+  }
+  return {
+    auth,
+    services,
+    inspectionsOpen,
+    inspectionsSubmit,
+    workerListPending,
+    workerOpen,
+    workerSubmit,
+    historyList,
+    historyRead,
+    templatesList,
+    templatesRead,
+    templatesSaveDraft,
+    templatesPublish,
+    assignmentsListPublished,
+    assignmentsListWorkers,
+    assignmentsCreate,
+  }
 }
 
 function renderApp(
   configResult: SupabaseConfigResult,
-  input: TestServices | FakeAuthClient = {},
+  services: AppServices,
   path = '/',
 ) {
-  const servicesInput: TestServices = 'signIn' in input ? { auth: input } : input
-  const fake = servicesInput.auth ?? createFakeAuthClient()
-  const services = { ...servicesInput, auth: fake } as AppServices
-  const createServices = vi.fn(() => services)
+  const createServicesProp = vi.fn(() => services)
   render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthApp configResult={configResult} createServices={createServices} />
+      <AuthApp configResult={configResult} createServices={createServicesProp} />
     </MemoryRouter>,
   )
-  return { fake, createServices }
+  return { createServices: createServicesProp }
 }
 
 function expectSectionLink(name: string, href: string) {
@@ -71,22 +201,27 @@ async function submitCredentials(email: string, password: string) {
 
 describe('AuthApp configuration boundary', () => {
   it('reports a missing URL without initializing the Supabase client', () => {
-    const { createServices } = renderApp({ status: 'unconfigured', problem: 'missing-url' })
+    const fakes = createServices()
+    const { createServices: createServicesProp } = renderApp(
+      { status: 'unconfigured', problem: 'missing-url' },
+      fakes.services,
+    )
 
     expect(screen.getByRole('alert')).toHaveTextContent('VITE_SUPABASE_URL')
     expect(screen.queryByRole('button', { name: 'Ingresar' })).not.toBeInTheDocument()
-    expect(createServices).not.toHaveBeenCalled()
+    expect(createServicesProp).not.toHaveBeenCalled()
   })
 
   it('reports an invalid publishable key without initializing the Supabase client', () => {
-    const { createServices } = renderApp({
-      status: 'unconfigured',
-      problem: 'invalid-publishable-key',
-    })
+    const fakes = createServices()
+    const { createServices: createServicesProp } = renderApp(
+      { status: 'unconfigured', problem: 'invalid-publishable-key' },
+      fakes.services,
+    )
 
     expect(screen.getByRole('alert')).toHaveTextContent('sb_publishable_')
     expect(screen.queryByLabelText('Correo')).not.toBeInTheDocument()
-    expect(createServices).not.toHaveBeenCalled()
+    expect(createServicesProp).not.toHaveBeenCalled()
   })
 
   it('initializes the app services once from the validated configuration', async () => {
@@ -94,18 +229,20 @@ describe('AuthApp configuration boundary', () => {
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    const { createServices } = renderApp(configured, fake)
+    const fakes = createServices(fake)
+    const { createServices: createServicesProp } = renderApp(configured, fakes.services)
 
     expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
-    expect(createServices).toHaveBeenCalledExactlyOnceWith(configured.config)
+    expect(createServicesProp).toHaveBeenCalledExactlyOnceWith(configured.config)
   })
 
-  it('uses the explicit deployed composition by default for the validated configuration', async () => {
+  it('uses the single composition factory by default for the validated configuration', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    createDeployedAppServicesMock.mockReturnValueOnce({ auth: fake } as AppServices)
+    const fakes = createServices(fake)
+    createAppServicesMock.mockReturnValueOnce(fakes.services)
     render(
       <MemoryRouter>
         <AuthApp configResult={configured} />
@@ -113,13 +250,14 @@ describe('AuthApp configuration boundary', () => {
     )
 
     expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
-    expect(createDeployedAppServicesMock).toHaveBeenCalledExactlyOnceWith(configured.config)
+    expect(createAppServicesMock).toHaveBeenCalledExactlyOnceWith(configured.config)
   })
 })
 
 describe('AuthApp sign-in and role view', () => {
   it('presents a named sign-in form with the original credential semantics', async () => {
-    renderApp(configured)
+    const fakes = createServices()
+    renderApp(configured, fakes.services)
 
     const form = within(await screen.findByRole('form', { name: 'Iniciar sesión' }))
     expect(form.getByLabelText('Correo')).toHaveAttribute('type', 'email')
@@ -138,37 +276,30 @@ describe('AuthApp sign-in and role view', () => {
         'user-b': { status: 'resolved', role: 'worker' },
       },
     })
-    let finish!: (result: InspectionHistoryResult) => void
-    const list = vi.fn<InspectionHistoryClient['list']>(() => new Promise((resolve) => { finish = resolve }))
-    const read = vi.fn<InspectionHistoryDetailClient['read']>()
-    renderApp(configured, { auth: fake, inspectionHistory: { list, read } }, '/inspecciones')
+    const fakes = createServices(fake)
+    let finish!: (result: VersionedInspectionHistoryResult) => void
+    fakes.historyList.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    renderApp(configured, fakes.services, '/inspecciones')
     const heading = { name: 'Historial de inspecciones' }
     const history = await screen.findByRole('heading', heading)
     const historyRegion = screen.getByRole('region', { name: 'Historial administrativo' })
     expect(historyRegion).toContainElement(history)
     expectSectionLink('Historial de inspecciones', '/inspecciones')
-    await waitFor(() => expect(list).toHaveBeenCalledExactlyOnceWith({}))
+    await waitFor(() => expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({}))
     act(() => fake.emitSession({ id: 'user-b' }))
     await screen.findByText('Rol asignado: Trabajador')
+    await screen.findByRole('heading', { name: 'Mi bandeja' })
     await act(async () => {
-      finish({ ok: true, data: [{
-        workerId: '44444444-4444-4444-8444-444444444444',
-        assignmentId: '99999999-9999-4999-8999-999999999999',
-        attemptId: '11111111-1111-4111-8111-111111111111', attemptNo: 1,
-        templateVersionId: '22222222-2222-4222-8222-222222222222',
-        title: 'Registro tardío', area: 'vehicles', version: 1,
-        items: ['Baliza'], answers: [{ result: 'conforme', observation: null }],
-        status: 'submitted', submittedAt: '2026-01-10T15:00:00Z',
-      }] })
+      finish({ ok: true, data: [{ ...historyAttempt, title: 'Registro tardío' }] })
     })
     expect(screen.queryByRole('heading', heading)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: heading.name })).not.toBeInTheDocument()
     expect(screen.queryByText(/Registro tardío/)).not.toBeInTheDocument()
-    expect(list).toHaveBeenCalledTimes(1)
-    expect(read).not.toHaveBeenCalled()
+    expect(fakes.historyList).toHaveBeenCalledTimes(1)
+    expect(fakes.historyRead).not.toHaveBeenCalled()
   })
 
-  it('mounts the template editor only for the confirmed administrator, not the next worker session', async () => {
+  it('mounts the versioned template library only for the confirmed administrator, not the next worker session', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
       profileResponses: {
@@ -176,20 +307,17 @@ describe('AuthApp sign-in and role view', () => {
         'user-b': { status: 'resolved', role: 'worker' },
       },
     })
-    const templates = {
-      list: vi.fn(async () => ({ ok: true as const, data: [] })),
-      saveDraft: vi.fn(),
-      publish: vi.fn(),
-    }
-    renderApp(configured, { auth: fake, templates }, '/checklists')
-    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
-    expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/checklists')
+    expect(await screen.findByRole('heading', { name: 'Plantillas versionadas' })).toBeInTheDocument()
+    expect(await screen.findByText('No hay versiones de checklist registradas.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
 
     act(() => fake.emitSession({ id: 'user-b' }))
     expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
-    expect(templates.list).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
+    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
   })
 
   it('shows the Administrador role only after the own profile resolves', async () => {
@@ -197,7 +325,8 @@ describe('AuthApp sign-in and role view', () => {
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
       onSignIn: (client) => client.emitSession({ id: 'user-a' }),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('admin@example.test', 'secret')
 
@@ -212,7 +341,8 @@ describe('AuthApp sign-in and role view', () => {
       profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
       onSignIn: (client) => client.emitSession({ id: 'user-b' }),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('worker@example.test', 'secret')
 
@@ -225,7 +355,8 @@ describe('AuthApp sign-in and role view', () => {
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Ingresar' })).not.toBeInTheDocument()
@@ -235,7 +366,8 @@ describe('AuthApp sign-in and role view', () => {
     const fake = createFakeAuthClient({
       signInResult: { ok: false, message: SIGN_IN_ERROR_INVALID_CREDENTIALS },
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('admin@example.test', 'wrong')
 
@@ -251,67 +383,49 @@ describe('AuthApp section routes', () => {
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    const templates = {
-      list: vi.fn(async () => ({ ok: true as const, data: [] })),
-      saveDraft: vi.fn(),
-      publish: vi.fn(),
-    }
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, {
-      auth: fake, templates, assignments,
-      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
-    })
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await screen.findByRole('region', { name: 'Resumen del historial' })
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
-    expect(templates.list).not.toHaveBeenCalled()
-    expect(assignments.listPublished).not.toHaveBeenCalled()
-    expect(historyList).toHaveBeenCalledExactlyOnceWith({})
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
+    expect(fakes.templatesList).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({})
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('link', { name: 'Checklists' }))
-    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Plantillas versionadas' })).toBeInTheDocument()
     expect(screen.getByRole('main')).toHaveFocus()
     expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('region', { name: 'Resumen del historial' })).not.toBeInTheDocument()
-    expect(templates.list).toHaveBeenCalledTimes(1)
+    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('link', { name: 'Asignaciones' }))
-    expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist versionada' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
-    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
+    expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('link', { name: 'Historial de inspecciones' }))
     expect(await screen.findByRole('heading', { name: 'Historial de inspecciones' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Historial de inspecciones' })).toHaveAttribute('aria-current', 'page')
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
-    expect(historyList).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
+    expect(fakes.historyList).toHaveBeenCalledTimes(2)
   })
 
-  it('preserves an administrator deep link through sign-in and redirects workers away from it', async () => {
+  it('preserves an administrator deep link through sign-in', async () => {
     const fake = createFakeAuthClient({
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
       onSignIn: (client) => client.emitSession({ id: 'user-a' }),
     })
-    const templates = {
-      list: vi.fn(async () => ({ ok: true as const, data: [] })),
-      saveDraft: vi.fn(),
-      publish: vi.fn(),
-    }
-    renderApp(configured, { auth: fake, templates }, '/checklists')
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/checklists')
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
 
     await submitCredentials('admin@example.test', 'secret')
-    expect(await screen.findByRole('heading', { name: 'Plantillas' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Plantillas versionadas' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
   })
 
@@ -320,31 +434,22 @@ describe('AuthApp section routes', () => {
       initialSessionUser: { id: 'user-b' },
       profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
     })
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, {
-      auth: fake, assignments,
-      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
-    }, '/inspecciones')
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/inspecciones')
 
     const inboxHeading = await screen.findByRole('heading', { name: 'Mi bandeja' })
     expect(screen.getByRole('link', { name: 'Mi bandeja' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('link', { name: 'Inicio' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Historial de inspecciones' })).not.toBeInTheDocument()
-    expect(historyList).not.toHaveBeenCalled()
+    expect(fakes.historyList).not.toHaveBeenCalled()
     await waitFor(() => {
-      expect(assignments.listMine).toHaveBeenCalledTimes(1)
+      expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
     })
 
     const user = userEvent.setup()
     await user.click(screen.getByRole('link', { name: 'Mi bandeja' }))
     expect(screen.getByRole('heading', { name: 'Mi bandeja' })).toBe(inboxHeading)
-    expect(assignments.listMine).toHaveBeenCalledTimes(1)
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
   })
 
   it('redirects an administrator from the worker inbox to the inspection home', async () => {
@@ -352,23 +457,14 @@ describe('AuthApp section routes', () => {
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, {
-      auth: fake, assignments,
-      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
-    }, '/bandeja')
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/bandeja')
 
     expect(await screen.findByRole('region', { name: 'Resumen del historial' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Inicio' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
-    expect(assignments.listMine).not.toHaveBeenCalled()
-    expect(historyList).toHaveBeenCalledExactlyOnceWith({})
+    expect(fakes.workerListPending).not.toHaveBeenCalled()
+    expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({})
   })
 })
 
@@ -378,7 +474,8 @@ describe('AuthApp fail-closed role handling', () => {
       profileResponses: { 'user-a': { status: 'missing' } },
       onSignIn: (client) => client.emitSession({ id: 'user-a' }),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('admin@example.test', 'secret')
 
@@ -393,7 +490,8 @@ describe('AuthApp fail-closed role handling', () => {
       profileResponses: { 'user-a': { status: 'invalid-role' } },
       onSignIn: (client) => client.emitSession({ id: 'user-a' }),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('admin@example.test', 'secret')
 
@@ -407,7 +505,8 @@ describe('AuthApp fail-closed role handling', () => {
       profileResponses: { 'user-a': { status: 'error' } },
       onSignIn: (client) => client.emitSession({ id: 'user-a' }),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await submitCredentials('admin@example.test', 'secret')
 
@@ -423,7 +522,8 @@ describe('AuthApp session lifecycle', () => {
     let finishSignOut!: (result: SignOutResult) => void
     const pendingSignOut = new Promise<SignOutResult>((resolve) => { finishSignOut = resolve })
     fake.signOut = vi.fn(() => pendingSignOut)
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
     const user = userEvent.setup()
     const signOut = () => screen.getByRole('button', { name: 'Cerrar sesión' })
 
@@ -449,30 +549,16 @@ describe('AuthApp session lifecycle', () => {
       onSignOut: (client) => client.emitSession(null),
       onSignIn: (client) => client.emitSession({ id: 'user-b' }),
     })
-    const templates = {
-      list: vi.fn(async () => ({ ok: true as const, data: [] })),
-      saveDraft: vi.fn(),
-      publish: vi.fn(),
-    }
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    const historyList = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [] }))
-    renderApp(configured, {
-      auth: fake, templates, assignments,
-      inspectionHistory: { list: historyList, read: vi.fn<InspectionHistoryDetailClient['read']>() },
-    }, '/checklists')
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/checklists')
 
-    const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas' })
+    const templatesHeading = await screen.findByRole('heading', { name: 'Plantillas versionadas' })
     const templatesRegion = screen.getByRole('region', { name: 'Biblioteca de checklists' })
     expect(templatesRegion).toContainElement(templatesHeading)
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Historial administrativo' })).not.toBeInTheDocument()
-    expect(assignments.listPublished).not.toHaveBeenCalled()
-    expect(historyList).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListPublished).not.toHaveBeenCalled()
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Checklists' })).toHaveAttribute('aria-current', 'page')
     const greeting = screen.getByRole('heading', { name: 'Hola, equipo' })
     const header = greeting.closest('header')
@@ -484,7 +570,7 @@ describe('AuthApp session lifecycle', () => {
     expectSectionLink('Asignaciones', '/asignaciones')
     expectSectionLink('Historial de inspecciones', '/inspecciones')
     expectSectionLink('Crear asignación', '/asignaciones')
-    expect(await screen.findByText('No hay plantillas todavía.')).toBeInTheDocument()
+    expect(await screen.findByText('No hay versiones de checklist registradas.')).toBeInTheDocument()
 
     const user = userEvent.setup()
     const menu = screen.getByRole('button', { name: 'Menú PREVEO' })
@@ -493,15 +579,15 @@ describe('AuthApp session lifecycle', () => {
     expect(menu).toHaveAttribute('aria-expanded', 'true')
     await user.click(screen.getByRole('link', { name: 'Asignaciones' }))
     expect(menu).toHaveAttribute('aria-expanded', 'false')
-    const assignmentsHeading = await screen.findByRole('heading', { name: 'Asignar checklist' })
+    const assignmentsHeading = await screen.findByRole('heading', { name: 'Asignar checklist versionada' })
     const assignmentsRegion = screen.getByRole('region', { name: 'Asignaciones de checklists' })
     expect(assignmentsRegion).toContainElement(assignmentsHeading)
-    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Asignaciones' })).toHaveAttribute('aria-current', 'page')
     expect(screen.queryByRole('link', { name: 'Crear asignación' })).not.toBeInTheDocument()
-    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
-    expect(assignments.listWorkers).toHaveBeenCalledTimes(1)
-    expect(historyList).not.toHaveBeenCalled()
+    expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
+    expect(fakes.assignmentsListWorkers).toHaveBeenCalledTimes(1)
+    expect(fakes.historyList).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Cerrar sesión' }))
     expect(await screen.findByRole('heading', { name: 'Iniciar sesión' })).toBeInTheDocument()
@@ -519,11 +605,12 @@ describe('AuthApp session lifecycle', () => {
     expect(screen.queryByRole('link', { name: 'Asignaciones' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Checklists' })).not.toBeInTheDocument()
     expect(screen.getByText('Rol asignado: Trabajador')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Plantillas' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
-    expect(templates.list).toHaveBeenCalledTimes(1)
-    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
-    expect(historyList).not.toHaveBeenCalled()
+    expect(screen.queryByRole('heading', { name: 'Plantillas versionadas' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
+    expect(fakes.templatesList).toHaveBeenCalledTimes(1)
+    expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
+    expect(fakes.historyList).not.toHaveBeenCalled()
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
   })
 
   it('signs out and returns to the sign-in form', async () => {
@@ -532,7 +619,8 @@ describe('AuthApp session lifecycle', () => {
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
       onSignOut: (client) => client.emitSession(null),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     expect(await screen.findByText(/Administrador/)).toBeInTheDocument()
 
@@ -550,7 +638,8 @@ describe('AuthApp session lifecycle', () => {
       initialSessionUser: { id: 'user-a' },
       onSignOut: (client) => client.emitSession(null),
     })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     expect(await screen.findByText(/Verificando rol/)).toBeInTheDocument()
     await act(async () => {
@@ -576,7 +665,8 @@ describe('AuthApp session lifecycle', () => {
 
   it('ignores a late profile resolution from the previous user', async () => {
     const fake = createFakeAuthClient({ manualProfiles: true })
-    renderApp(configured, fake)
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services)
 
     await act(async () => {
       fake.emitSession({ id: 'user-a' })
@@ -602,8 +692,8 @@ describe('AuthApp session lifecycle', () => {
   })
 })
 
-describe('AuthApp administrator assignment form', () => {
-  it('mounts the assignment form only for the confirmed administrator, not the next worker session', async () => {
+describe('AuthApp administrator assignment panel', () => {
+  it('mounts the versioned assignment panel only for the confirmed administrator, not the next worker session', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
       profileResponses: {
@@ -611,57 +701,44 @@ describe('AuthApp administrator assignment form', () => {
         'user-b': { status: 'resolved', role: 'worker' },
       },
     })
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    renderApp(configured, { auth: fake, assignments }, '/asignaciones')
-    expect(await screen.findByRole('heading', { name: 'Asignar checklist' })).toBeInTheDocument()
-    expect(await screen.findByText('No hay versiones publicadas todavía.')).toBeInTheDocument()
+    const fakes = createServices(fake)
+    renderApp(configured, fakes.services, '/asignaciones')
+    expect(await screen.findByRole('heading', { name: 'Asignar checklist versionada' })).toBeInTheDocument()
+    expect(await screen.findByText('No hay versiones publicadas versionadas todavía.')).toBeInTheDocument()
 
     act(() => fake.emitSession({ id: 'user-b' }))
     expect(await screen.findByText('Rol asignado: Trabajador')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Asignar checklist' })).not.toBeInTheDocument()
-    expect(assignments.listPublished).toHaveBeenCalledTimes(1)
-    expect(assignments.listWorkers).toHaveBeenCalledTimes(1)
-    expect(assignments.create).not.toHaveBeenCalled()
+    expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Asignar checklist versionada' })).not.toBeInTheDocument()
+    expect(fakes.assignmentsListPublished).toHaveBeenCalledTimes(1)
+    expect(fakes.assignmentsListWorkers).toHaveBeenCalledTimes(1)
+    expect(fakes.assignmentsCreate).not.toHaveBeenCalled()
   })
 })
 
 describe('AuthApp worker assignment inbox', () => {
-  const workerRow = {
-    id: 'assignment-1', title: 'Montacargas', area: 'vehicles' as const, version: 2, dueOn: '2026-12-12',
-  }
-
   it('never mounts the inbox or reads assignments for the administrator', async () => {
     const fake = createFakeAuthClient({
       initialSessionUser: { id: 'user-a' },
       profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
     })
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [workerRow] })),
-    }
-    renderApp(configured, { auth: fake, assignments })
+    const fakes = createServices(fake)
+    fakes.workerListPending.mockResolvedValue({ ok: true, data: [workerPendingRow] })
+    renderApp(configured, fakes.services)
 
     expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
     expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
-    expect(assignments.listMine).not.toHaveBeenCalled()
+    expect(fakes.workerListPending).not.toHaveBeenCalled()
   })
 
   it('keeps no assignment from the previous worker while the next role resolves', async () => {
     const fake = createFakeAuthClient({ manualProfiles: true, initialSessionUser: { id: 'user-a' } })
-    const listMine = vi.fn()
-      .mockResolvedValueOnce({ ok: true as const, data: [workerRow] })
-      .mockResolvedValueOnce({ ok: true as const, data: [{
-        id: 'assignment-2', title: 'Bodega', area: 'premises' as const, version: 1, dueOn: '2026-12-13',
-      }] })
-    renderApp(configured, { auth: fake, assignments: { listMine } })
+    const fakes = createServices(fake)
+    fakes.workerListPending
+      .mockResolvedValueOnce({ ok: true, data: [workerPendingRow] })
+      .mockResolvedValueOnce({ ok: true, data: [secondWorkerRow] })
+    renderApp(configured, fakes.services)
 
     await act(async () => {
       fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' })
@@ -679,14 +756,8 @@ describe('AuthApp worker assignment inbox', () => {
     })
     expect(await screen.findByText('Bodega')).toBeInTheDocument()
     expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
-    expect(listMine).toHaveBeenCalledTimes(2)
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(2)
   })
-})
-
-describe('AuthApp worker inspection reads', () => {
-  // No calendar can make these stored dates current, so the chip is deterministic.
-  const pendingRow = { id: 'assignment-1', title: 'Montacargas', area: 'vehicles' as const, version: 2, dueOn: '0001-01-01' }
-  const laterRow = { id: 'assignment-2', title: 'Bodega', area: 'premises' as const, version: 3, dueOn: '0001-01-02' }
 
   it('shows the verified worker the pending inbox with its Vencida chip and keeps it from the administrator', async () => {
     const fake = createFakeAuthClient({
@@ -696,21 +767,13 @@ describe('AuthApp worker inspection reads', () => {
         'user-b': { status: 'resolved', role: 'worker' },
       },
     })
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
-    const inspections = {
-      listPending: vi.fn(async () => ({ ok: true as const, data: [pendingRow] })),
-      open: vi.fn(async () => ({ ok: false as const, reason: 'stale' as const })),
-    }
-    renderApp(configured, { auth: fake, assignments, inspections })
+    const fakes = createServices(fake)
+    fakes.workerListPending.mockResolvedValue({ ok: true, data: [overdueWorkerRow] })
+    renderApp(configured, fakes.services)
 
     expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Mi bandeja' })).not.toBeInTheDocument()
-    expect(inspections.listPending).not.toHaveBeenCalled()
+    expect(fakes.workerListPending).not.toHaveBeenCalled()
 
     act(() => fake.emitSession({ id: 'user-b' }))
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
@@ -718,77 +781,59 @@ describe('AuthApp worker inspection reads', () => {
     const row = (await inbox.findAllByRole('listitem'))[0]
     expect(row).toHaveTextContent('Vehículos · v2 · Vence el 0001-01-01')
     expect(within(row).getByText('Vencida')).toBeInTheDocument()
-    expect(inspections.listPending).toHaveBeenCalledTimes(1)
-    expect(assignments.listMine).not.toHaveBeenCalled()
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Abrir Montacargas' }))
-    expect(inspections.open).toHaveBeenCalledWith('assignment-1')
+    // The V2 client opens every row, including schema 1; schema-1 submit/read-back uses the legacy transport.
+    await waitFor(() => expect(fakes.workerOpen).toHaveBeenCalledWith(overdueWorkerRow.id))
   })
 
   it('never shows the previous worker pending response to the next worker', async () => {
-    const finishes: Array<(result: Awaited<ReturnType<InspectionsClient['listPending']>>) => void> = []
-    const listPending = vi.fn<InspectionsClient['listPending']>(
+    const finishes: Array<(result: Awaited<ReturnType<VersionedInspectionsClient['listPending']>>) => void> = []
+    const fake = createFakeAuthClient({ manualProfiles: true })
+    const fakes = createServices(fake)
+    fakes.workerListPending.mockImplementation(
       () => new Promise((resolve) => { finishes.push(resolve) }),
     )
-    const fake = createFakeAuthClient({ manualProfiles: true })
-    renderApp(configured, {
-      auth: fake,
-      assignments: { listMine: vi.fn(async () => ({ ok: true as const, data: [] })) },
-      inspections: { listPending, open: vi.fn() },
-    })
+    renderApp(configured, fakes.services)
 
     await act(async () => { fake.emitSession({ id: 'user-a' }) })
     await act(async () => { fake.completeProfileRequest(0, { status: 'resolved', role: 'worker' }) })
-    expect(listPending).toHaveBeenCalledTimes(1)
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
     await act(async () => { fake.emitSession({ id: 'user-b' }) })
     await act(async () => { fake.completeProfileRequest(1, { status: 'resolved', role: 'worker' }) })
-    expect(listPending).toHaveBeenCalledTimes(2)
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(2)
 
-    finishes[1]({ ok: true, data: [laterRow] })
+    finishes[1]({ ok: true, data: [secondWorkerRow] })
     expect(await screen.findByText('Bodega')).toBeInTheDocument()
-    finishes[0]({ ok: true, data: [pendingRow] })
+    finishes[0]({ ok: true, data: [workerPendingRow] })
     await Promise.resolve()
     expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
     expect(screen.getByText('Bodega')).toBeInTheDocument()
   })
 
-  it('keeps the overdue inbox without an Abrir action for a worker with no inspection adapter', async () => {
+  it('surfaces a versioned inbox read failure for the verified worker without stale rows', async () => {
     const fake = createFakeAuthClient({
       profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
       onSignIn: (client) => client.emitSession({ id: 'user-b' }),
     })
-    const listMine = vi.fn(async () => ({ ok: true as const, data: [pendingRow] }))
-    renderApp(configured, { auth: fake, assignments: { listMine } })
+    const fakes = createServices(fake)
+    fakes.workerListPending.mockResolvedValue({ ok: false, reason: 'unsupported' })
+    renderApp(configured, fakes.services)
 
     await submitCredentials('worker@example.test', 'secret')
 
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
+    expect(await screen.findByText('No pudimos cargar tus asignaciones. Inténtalo de nuevo.'))
+      .toBeInTheDocument()
+    expect(fakes.workerListPending).toHaveBeenCalledTimes(1)
     const inbox = within(screen.getByRole('region', { name: 'Bandeja del trabajador' }))
-    const row = (await inbox.findAllByRole('listitem'))[0]
-    expect(within(row).getByText('Vencida')).toBeInTheDocument()
-    expect(listMine).toHaveBeenCalledTimes(1)
-    expect(screen.queryByRole('button', { name: /^Abrir / })).not.toBeInTheDocument()
+    expect(inbox.queryByRole('listitem')).not.toBeInTheDocument()
+    expect(inbox.queryByRole('button', { name: /^Abrir / })).not.toBeInTheDocument()
   })
 })
 
 describe('AuthApp inspection history detail routes', () => {
-  const detailAttempt: InspectionHistoryAttempt = {
-    workerId: '44444444-4444-4444-8444-444444444444',
-    assignmentId: '99999999-9999-4999-8999-999999999999',
-    attemptId: '11111111-1111-4111-8111-111111111111',
-    attemptNo: 1,
-    templateVersionId: '22222222-2222-4222-8222-222222222222',
-    title: 'Montacargas',
-    area: 'vehicles',
-    version: 3,
-    items: ['Baliza', 'Freno'],
-    answers: [
-      { result: 'conforme', observation: null },
-      { result: 'no_conforme', observation: 'Ajustar freno' },
-    ],
-    status: 'submitted',
-    submittedAt: '2026-01-10T15:00:00Z',
-  }
   const adminAuth = () => createFakeAuthClient({
     initialSessionUser: { id: 'user-a' },
     profileResponses: { 'user-a': { status: 'resolved', role: 'admin' } },
@@ -796,23 +841,27 @@ describe('AuthApp inspection history detail routes', () => {
 
   it('opens the canonical detail from a summary article and keeps list search on navigation and back', async () => {
     const fake = adminAuth()
-    const list = vi.fn<InspectionHistoryClient['list']>(async () => ({ ok: true, data: [detailAttempt] }))
-    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
-    const search = `?workerId=${detailAttempt.workerId}&area=vehicles`
-    renderApp(configured, { auth: fake, inspectionHistory: { list, read } }, `/inspecciones${search}`)
+    const fakes = createServices(fake)
+    fakes.historyList.mockResolvedValue({ ok: true, data: [historyAttempt] })
+    fakes.historyRead.mockResolvedValue({ ok: true, data: historyAttempt })
+    const search = `?workerId=${historyAttempt.workerId}&area=vehicles`
+    renderApp(configured, fakes.services, `/inspecciones${search}`)
 
     const article = await screen.findByRole('article')
     expect(within(article).queryByText(/Ajustar freno/)).not.toBeInTheDocument()
     const link = within(article).getByRole('link')
-    expect(link).toHaveAttribute('href', `/inspecciones/${detailAttempt.attemptId}${search}`)
+    expect(link).toHaveAttribute('href', `/inspecciones/${historyAttempt.attemptId}${search}`)
 
     const user = userEvent.setup()
     await user.click(link)
 
     expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
-    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
-    expect(list).toHaveBeenCalledExactlyOnceWith({ area: 'vehicles', workerId: detailAttempt.workerId })
-    expect(screen.getByText('Observación: Ajustar freno')).toBeInTheDocument()
+    expect(fakes.historyRead).toHaveBeenCalledExactlyOnceWith(historyAttempt.attemptId)
+    expect(fakes.historyList).toHaveBeenCalledExactlyOnceWith({
+      area: 'vehicles',
+      workerId: historyAttempt.workerId,
+    })
+    expect(screen.getByText('Ajustar freno')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
       `/inspecciones${search}`,
@@ -821,20 +870,20 @@ describe('AuthApp inspection history detail routes', () => {
 
   it('loads an administrator direct detail entry by exact id without reading the list', async () => {
     const fake = adminAuth()
-    const list = vi.fn<InspectionHistoryClient['list']>()
-    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
+    const fakes = createServices(fake)
+    fakes.historyRead.mockResolvedValue({ ok: true, data: historyAttempt })
     renderApp(
       configured,
-      { auth: fake, inspectionHistory: { list, read } },
-      `/inspecciones/${detailAttempt.attemptId}?area=vehicles`,
+      fakes.services,
+      `/inspecciones/${historyAttempt.attemptId}?area=vehicles`,
     )
 
     const detailRegion = await screen.findByRole('region', { name: 'Detalle de inspección' })
     expect(await within(detailRegion).findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
     expect(within(detailRegion).getByText('Freno: No conforme')).toBeInTheDocument()
-    expect(within(detailRegion).getByText('Observación: Ajustar freno')).toBeInTheDocument()
-    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
-    expect(list).not.toHaveBeenCalled()
+    expect(within(detailRegion).getByText('Ajustar freno')).toBeInTheDocument()
+    expect(fakes.historyRead).toHaveBeenCalledExactlyOnceWith(historyAttempt.attemptId)
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
       '/inspecciones?area=vehicles',
@@ -844,20 +893,20 @@ describe('AuthApp inspection history detail routes', () => {
 
   it('redirects an old attempt hash on the history route to its canonical detail with search preserved', async () => {
     const fake = adminAuth()
-    const list = vi.fn<InspectionHistoryClient['list']>()
-    const read = vi.fn<InspectionHistoryDetailClient['read']>(async () => ({ ok: true, data: detailAttempt }))
+    const fakes = createServices(fake)
+    fakes.historyRead.mockResolvedValue({ ok: true, data: historyAttempt })
     renderApp(
       configured,
-      { auth: fake, inspectionHistory: { list, read } },
-      `/inspecciones?workerId=${detailAttempt.workerId}#inspection-attempt-${detailAttempt.attemptId}`,
+      fakes.services,
+      `/inspecciones?workerId=${historyAttempt.workerId}#inspection-attempt-${historyAttempt.attemptId}`,
     )
 
     expect(await screen.findByRole('heading', { name: 'Montacargas' })).toBeInTheDocument()
-    expect(read).toHaveBeenCalledExactlyOnceWith(detailAttempt.attemptId)
-    expect(list).not.toHaveBeenCalled()
+    expect(fakes.historyRead).toHaveBeenCalledExactlyOnceWith(historyAttempt.attemptId)
+    expect(fakes.historyList).not.toHaveBeenCalled()
     expect(screen.getByRole('link', { name: 'Volver al historial' })).toHaveAttribute(
       'href',
-      `/inspecciones?workerId=${detailAttempt.workerId}`,
+      `/inspecciones?workerId=${historyAttempt.workerId}`,
     )
   })
 
@@ -866,34 +915,31 @@ describe('AuthApp inspection history detail routes', () => {
       initialSessionUser: { id: 'user-b' },
       profileResponses: { 'user-b': { status: 'resolved', role: 'worker' } },
     })
-    const list = vi.fn<InspectionHistoryClient['list']>()
-    const read = vi.fn<InspectionHistoryDetailClient['read']>()
-    const assignments = {
-      listPublished: vi.fn(async () => ({ ok: true as const, data: [] })),
-      listWorkers: vi.fn(async () => ({ ok: true as const, data: [] })),
-      create: vi.fn(),
-      listMine: vi.fn(async () => ({ ok: true as const, data: [] })),
-    }
+    const fakes = createServices(fake)
     renderApp(
       configured,
-      { auth: fake, assignments, inspectionHistory: { list, read } },
-      `/inspecciones/${detailAttempt.attemptId}`,
+      fakes.services,
+      `/inspecciones/${historyAttempt.attemptId}`,
     )
 
     expect(await screen.findByRole('heading', { name: 'Mi bandeja' })).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Detalle de inspección' })).not.toBeInTheDocument()
     expect(screen.queryByText('Montacargas')).not.toBeInTheDocument()
-    expect(list).not.toHaveBeenCalled()
-    expect(read).not.toHaveBeenCalled()
+    expect(fakes.historyList).not.toHaveBeenCalled()
+    expect(fakes.historyRead).not.toHaveBeenCalled()
+    await waitFor(() => expect(fakes.workerListPending).toHaveBeenCalledTimes(1))
   })
 
-  it('does not mount the detail route for an administrator without history capability', async () => {
+  it('hides a missing versioned detail attempt without reading the list', async () => {
     const fake = adminAuth()
-    renderApp(configured, { auth: fake }, `/inspecciones/${detailAttempt.attemptId}`)
+    const fakes = createServices(fake)
+    fakes.historyRead.mockResolvedValue({ ok: false, reason: 'missing' })
+    renderApp(configured, fakes.services, `/inspecciones/${historyAttempt.attemptId}`)
 
-    expect(await screen.findByText('Rol asignado: Administrador')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Detalle de inspección' })).not.toBeInTheDocument()
+    expect(await screen.findByText('No se pudo mostrar la inspección.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
+    expect(fakes.historyRead).toHaveBeenCalledExactlyOnceWith(historyAttempt.attemptId)
+    expect(fakes.historyList).not.toHaveBeenCalled()
   })
 
   it('never shows a previous administrator session detail result to the next session', async () => {
@@ -904,34 +950,34 @@ describe('AuthApp inspection history detail routes', () => {
         'user-b': { status: 'resolved', role: 'admin' },
       },
     })
+    const fakes = createServices(fake)
     const pending: Array<{
-      resolve: (result: Awaited<ReturnType<InspectionHistoryDetailClient['read']>>) => void
+      resolve: (result: VersionedInspectionHistoryDetailResult) => void
     }> = []
-    const read = vi.fn<InspectionHistoryDetailClient['read']>(
+    fakes.historyRead.mockImplementation(
       () => new Promise((resolve) => { pending.push({ resolve }) }),
     )
-    const list = vi.fn<InspectionHistoryClient['list']>()
     renderApp(
       configured,
-      { auth: fake, inspectionHistory: { list, read } },
-      `/inspecciones/${detailAttempt.attemptId}`,
+      fakes.services,
+      `/inspecciones/${historyAttempt.attemptId}`,
     )
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fakes.historyRead).toHaveBeenCalledTimes(1))
 
     act(() => fake.emitSession({ id: 'user-b' }))
-    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fakes.historyRead).toHaveBeenCalledTimes(2))
     expect(pending).toHaveLength(2)
 
     await act(async () => pending[1].resolve({
-      ok: true, data: { ...detailAttempt, title: 'Bodega' },
+      ok: true, data: { ...historyAttempt, title: 'Bodega' },
     }))
     expect(await screen.findByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
 
     await act(async () => pending[0].resolve({
-      ok: true, data: detailAttempt,
+      ok: true, data: historyAttempt,
     }))
     expect(screen.getByRole('heading', { name: 'Bodega' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Montacargas' })).not.toBeInTheDocument()
-    expect(list).not.toHaveBeenCalled()
+    expect(fakes.historyList).not.toHaveBeenCalled()
   })
 })
