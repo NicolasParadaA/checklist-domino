@@ -5,7 +5,8 @@ import {
   isFiniteCalendarDate,
   isUuidValue as isUuid,
 } from '../model/versionedAssignmentRules'
-import type { CreatedAssignment } from './assignmentsClient'
+
+export type CreatedAssignment = { readonly id: string }
 
 /** Published schema-2 version metadata as the administrator catalog exposes it. */
 export type VersionedPublishedAssignment = {

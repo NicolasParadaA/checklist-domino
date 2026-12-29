@@ -143,7 +143,6 @@ type VersionedClient = Pick<VersionedInspectionsClient, 'listPending' | 'open' |
 type LegacyClient = {
   open: InspectionsClient['open']
   submit?: InspectionsClient['submit']
-  listPending?: InspectionsClient['listPending']
 }
 type PendingResult = Awaited<ReturnType<VersionedInspectionsClient['listPending']>>
 type OpenResult = Awaited<ReturnType<VersionedInspectionsClient['open']>>
@@ -155,13 +154,11 @@ function makeClients() {
   const listPending = vi.fn<VersionedInspectionsClient['listPending']>()
   const open = vi.fn<VersionedInspectionsClient['open']>()
   const submit = vi.fn<VersionedInspectionsClient['submit']>()
-  const legacyListPending = vi.fn<InspectionsClient['listPending']>()
   const legacyOpen = vi.fn<InspectionsClient['open']>()
   const legacySubmit = vi.fn<InspectionsClient['submit']>()
   return {
     versioned: { listPending, open, submit },
-    legacy: { listPending: legacyListPending, open: legacyOpen, submit: legacySubmit },
-    legacyListPending,
+    legacy: { open: legacyOpen, submit: legacySubmit },
     legacyOpen,
     legacySubmit,
   }
@@ -207,7 +204,7 @@ async function answerV1Conforme(user: ReturnType<typeof userEvent.setup>) {
 
 describe('VersionedAssignmentInbox', () => {
   it('lists mixed schema rows with pending-overdue affordances and opens schema 1 with its positional form', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     versioned.listPending.mockResolvedValue(pending([v1Row, v2Row]))
     versioned.open.mockResolvedValue({ ok: true, data: v1Opened() })
     renderInbox(versioned, legacy)
@@ -220,7 +217,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(within(items[0]).getByText('Vencida')).toBeInTheDocument()
     expect(items[1]).toHaveTextContent('Instalaciones · v2 · Vence el 2026-03-29')
     expect(within(items[1]).getByText('Vence pronto')).toBeInTheDocument()
-    expect(legacyListPending).not.toHaveBeenCalled()
 
     await user.click(within(items[0]).getByRole('button', { name: 'Abrir Montacargas' }))
 
@@ -240,7 +236,7 @@ describe('VersionedAssignmentInbox', () => {
   })
 
   it('submits schema 1 only through the legacy transport, reads it back there, and refreshes the versioned pending feed', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     versioned.listPending
       .mockResolvedValueOnce(pending([v1Row]))
       .mockResolvedValueOnce(pending([v2Row]))
@@ -271,7 +267,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(legacyOpen).toHaveBeenCalledExactlyOnceWith(v1Id)
     expect(versioned.open).toHaveBeenCalledExactlyOnceWith(v1Id)
     expect(versioned.listPending).toHaveBeenCalledTimes(2)
-    expect(legacyListPending).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Volver a la bandeja' }))
     expect(await screen.findByRole('button', { name: 'Abrir Bodega' })).toBeInTheDocument()
@@ -280,7 +275,7 @@ describe('VersionedAssignmentInbox', () => {
   })
 
   it('submits schema 2 only through the versioned transport and retries an uncertain send with read-only opens', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     versioned.listPending.mockResolvedValue(pending([v2Row]))
     versioned.open
       .mockResolvedValueOnce({ ok: true, data: v2Unsent() })
@@ -301,7 +296,6 @@ describe('VersionedAssignmentInbox', () => {
     })
     expect(await screen.findByText(UNCONFIRMED)).toBeInTheDocument()
     expect(versioned.open.mock.calls).toEqual([[v2Id], [v2Id]])
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Enviar inspección' })).toBeDisabled()
@@ -311,7 +305,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(await screen.findByText(TIME)).toHaveAttribute('dateTime', submittedAt)
     expect(versioned.submit).toHaveBeenCalledTimes(1)
     expect(versioned.open.mock.calls).toEqual([[v2Id], [v2Id], [v2Id]])
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent(`Enviada el ${TIME}`)
@@ -322,7 +315,7 @@ describe('VersionedAssignmentInbox', () => {
   it.each(['unsupported', 'unauthorized'] as const)(
     'reports a %s pending failure without probing the legacy transport',
     async (reason) => {
-      const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+      const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
       versioned.listPending
         .mockResolvedValueOnce({ ok: false, reason })
         .mockResolvedValueOnce(pending([v1Row]))
@@ -331,19 +324,17 @@ describe('VersionedAssignmentInbox', () => {
 
       expect(await screen.findByText(LOAD_ERROR)).toBeInTheDocument()
       expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
-      expect(legacyListPending).not.toHaveBeenCalled()
       expect(legacyOpen).not.toHaveBeenCalled()
       expect(legacySubmit).not.toHaveBeenCalled()
 
       await user.click(screen.getByRole('button', { name: 'Actualizar bandeja' }))
       expect(await screen.findByText('Montacargas')).toBeInTheDocument()
       expect(versioned.listPending).toHaveBeenCalledTimes(2)
-      expect(legacyListPending).not.toHaveBeenCalled()
     },
   )
 
   it('reports an unsupported open failure without falling back to legacy open', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     versioned.listPending.mockResolvedValue(pending([v1Row]))
     versioned.open.mockResolvedValue({ ok: false, reason: 'unsupported' })
     renderInbox(versioned, legacy)
@@ -353,7 +344,6 @@ describe('VersionedAssignmentInbox', () => {
 
     expect(await screen.findByText(OPEN_ERROR)).toBeInTheDocument()
     expect(versioned.open).toHaveBeenCalledExactlyOnceWith(v1Id)
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
     expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
@@ -448,7 +438,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(answerButton('Extintor', 'Conforme')).toBeChecked()
     expect(versioned.listPending).toHaveBeenCalledTimes(1)
     expect(versioned.open).toHaveBeenCalledTimes(1)
-    expect(replacement.legacyListPending).not.toHaveBeenCalled()
     expect(replacement.legacyOpen).not.toHaveBeenCalled()
     expect(replacement.legacySubmit).not.toHaveBeenCalled()
   })
@@ -567,7 +556,7 @@ describe('VersionedAssignmentInbox', () => {
   })
 
   it('retains an unresolved versioned send across back, refresh and reopen without allowing a second POST', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     versioned.listPending.mockResolvedValue(pending([v2Row]))
     versioned.open
       .mockResolvedValueOnce({ ok: true, data: v2Unsent() })
@@ -599,7 +588,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(screen.getByRole('button', { name: 'Volver a la bandeja' })).toBeInTheDocument()
     expect(versioned.submit).toHaveBeenCalledTimes(1)
     expect(versioned.open).toHaveBeenCalledTimes(2)
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
 
@@ -621,7 +609,6 @@ describe('VersionedAssignmentInbox', () => {
       .toHaveTextContent('Extintor: Conforme')
     expect(versioned.submit).toHaveBeenCalledTimes(1)
     expect(versioned.open).toHaveBeenCalledTimes(4)
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
 
@@ -988,7 +975,7 @@ describe('VersionedAssignmentInbox', () => {
     const user = userEvent.setup()
 
     for (const [reason, releases] of cases) {
-      const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+      const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
       versioned.listPending.mockResolvedValue(pending([v2Row]))
       versioned.open.mockResolvedValue({ ok: true, data: v2Unsent() })
       versioned.submit.mockResolvedValue({ ok: false, reason })
@@ -1015,7 +1002,6 @@ describe('VersionedAssignmentInbox', () => {
         expect(screen.queryByRole('button', { name: 'Enviar inspección' })).not.toBeInTheDocument()
       }
       expect(versioned.submit).toHaveBeenCalledTimes(1)
-      expect(legacyListPending).not.toHaveBeenCalled()
       expect(legacyOpen).not.toHaveBeenCalled()
       expect(legacySubmit).not.toHaveBeenCalled()
       view.unmount()
@@ -1037,7 +1023,7 @@ describe('VersionedAssignmentInbox', () => {
     const user = userEvent.setup()
 
     for (const [reason, releases] of cases) {
-      const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+      const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
       versioned.listPending.mockResolvedValue(pending([v1Row]))
       versioned.open.mockResolvedValue({ ok: true, data: v1Opened() })
       legacySubmit.mockResolvedValue({ ok: false, reason })
@@ -1065,13 +1051,12 @@ describe('VersionedAssignmentInbox', () => {
       }
       expect(legacySubmit).toHaveBeenCalledTimes(1)
       expect(versioned.submit).not.toHaveBeenCalled()
-      expect(legacyListPending).not.toHaveBeenCalled()
       view.unmount()
     }
   })
 
   it('refreshes pending once after schema-2 confirmation and removes the completed row', async () => {
-    const { versioned, legacy, legacyListPending, legacyOpen, legacySubmit } = makeClients()
+    const { versioned, legacy, legacyOpen, legacySubmit } = makeClients()
     const refreshRead = deferred<PendingResult>()
     versioned.listPending
       .mockResolvedValueOnce(pending([v2Row, v1Row]))
@@ -1102,7 +1087,6 @@ describe('VersionedAssignmentInbox', () => {
     expect(screen.queryByRole('button', { name: 'Abrir Bodega' })).not.toBeInTheDocument()
     expect(versioned.listPending).toHaveBeenCalledTimes(2)
     expect(versioned.submit).toHaveBeenCalledTimes(1)
-    expect(legacyListPending).not.toHaveBeenCalled()
     expect(legacyOpen).not.toHaveBeenCalled()
     expect(legacySubmit).not.toHaveBeenCalled()
   })
